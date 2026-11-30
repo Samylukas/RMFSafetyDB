@@ -1,51 +1,109 @@
-name: Build Android APK
+name: Build RMF Safety Android APK
+
 on:
   push:
-    branches: [ main ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
-  build:
+  build-android-apk:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout Code
+      - name: 1. Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: 2. Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
 
-      - name: Setup Java
+      - name: 3. Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Prepare Project
-        run: |
-          mkdir -p www
-          cp index.html www/
-          cp style.css www/ 2>/dev/null || true
-          cp script.js www/ 2>/dev/null || true
-          cp *.png www/ 2>/dev/null || true
-          cp *.jpg www/ 2>/dev/null || true
-          cp *.jpeg www/ 2>/dev/null || true
-          cp *.mp4 www/ 2>/dev/null || true
-          npm init -y
-          npm install @capacitor/core @capacitor/android
-          npm install -D @capacitor/cli
+      - name: 4. Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Build Android App
+      - name: 5. Prepare Web Assets & Generate App Icon from Safety Logo
         run: |
-          npx cap init "SafetyApp" "com.marsa.safety" --web-dir "www"
-          npx cap add android
+          mkdir -p www resources
+          cp index.html script.js style.css manifest.json sw.js www/ 2>/dev/null || true
+          cp *.png *.jpg *.mp4 *.js *.html www/ 2>/dev/null || true
+
+          # استخدام لوجو إدارة السلامة المرفوع على جيت هب (wmremove-transformed-removebg-preview.png) لتوليد أيقونة التطبيق 1024x1024
+          python3 - << 'EOF'
+          import os
+          try:
+              from PIL import Image
+          except ImportError:
+              os.system("pip install pillow --quiet")
+              from PIL import Image
+
+          src_logo = "wmremove-transformed-removebg-preview.png"
+          if not os.path.exists(src_logo) and os.path.exists("app-icon-512.png"):
+              src_logo = "app-icon-512.png"
+
+          im = Image.open(src_logo).convert("RGBA")
+          bg = Image.new("RGBA", (1024, 1024), (11, 19, 32, 255))
+          target = 820
+          scale = min(target / im.width, target / im.height)
+          nw, nh = int(im.width * scale), int(im.height * scale)
+          resized = im.resize((nw, nh), Image.LANCZOS)
+          bg.alpha_composite(resized, ((1024 - nw) // 2, (1024 - nh) // 2))
+          bg.save("resources/icon.png", "PNG")
+
+          splash = Image.new("RGBA", (2732, 2732), (11, 19, 32, 255))
+          sp_scale = min(1100 / im.width, 1100 / im.height)
+          sw, sh = int(im.width * sp_scale), int(im.height * sp_scale)
+          sp_res = im.resize((sw, sh), Image.LANCZOS)
+          splash.alpha_composite(sp_res, ((2732 - sw) // 2, (2732 - sh) // 2))
+          splash.save("resources/splash.png", "PNG")
+          print("App Icon & Splash generated from:", src_logo)
+          EOF
+
+      - name: 6. Initialize Capacitor & Apply Safety Logo Icon to Android APK
+        run: |
+          if [ ! -f package.json ]; then
+            npm init -y
+          fi
+          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets --save-dev
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.marsaalam.safety",
+            "appName": "RMF Safety",
+            "webDir": "www",
+            "bundledWebRuntime": false,
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+
+          if [ ! -d android ]; then
+            npx cap add android
+          else
+            npx cap sync android
+          fi
+
+          # استبدال كافة أيقونات أندرويد الافتراضية بشعار إدارة السلامة تلقائياً
+          npx capacitor-assets generate --android --iconBackgroundColor '#0b1320' --iconBackgroundColorDark '#0b1320' --splashBackgroundColor '#0b1320'
+
+          # تفعيل صلاحية الإنترنت والتخزين المحلي (DOM Storage / Offline Cache) داخل الـ WebView
+          sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml || true
           npx cap sync android
-          cd android
+
+      - name: 7. Build Android Debug APK
+        working-directory: ./android
+        run: |
+          chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: 8. Upload Ready APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Safety-App-APK
+          name: RMF-Safety-Mobile-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
