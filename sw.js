@@ -2,13 +2,13 @@
  * RMF Safety System - Full Offline-Ready Service Worker (V18)
  * Caches App Shell, Styles, Scripts, Icons, Fonts & PDF.js/Chart.js CDNs for Offline Use
  */
-const CACHE_NAME = 'rmf-safety-offline-v20';
+const CACHE_NAME = 'rmf-safety-offline-v21';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './style.css?v=2026.20',
-  './script.js?v=2026.20',
-  './manifest.json?v=2026.20',
+  './style.css?v=2026.21',
+  './script.js?v=2026.21',
+  './manifest.json?v=2026.21',
   './wmremove-transformed-removebg-preview.png',
   './LOGO-removebg-preview (1).png',
   './app-icon-192.png',
