@@ -1,3 +1,17 @@
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Airport Phone Directory Module (directory.js)
@@ -102,7 +116,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  window.loadData(false);
+  if (getModuleSessionToken()) window.loadData(false);
 });
 
 window.enableAdminDirectoryMode = function () {
@@ -182,7 +196,7 @@ function fetchDirectoryJsonp(actionName) {
       }
     };
 
-    s.src = window.API_URL + "?action=" + actionName + "&_t=" + Date.now() + "&callback=" + cb;
+    s.src = appendModuleToken(window.API_URL + "?action=" + actionName + "&_t=" + Date.now() + "&callback=" + cb);
     s.onerror = () => {
       clearTimeout(timer);
       delete window[cb];
@@ -194,7 +208,7 @@ function fetchDirectoryJsonp(actionName) {
 }
 
 async function fetchDirectoryViaGet() {
-  const res = await fetch(window.API_URL + "?action=getDirectoryOnly&_t=" + Date.now(), { method: "GET" });
+  const res = await fetch(appendModuleToken(window.API_URL + "?action=getDirectoryOnly&_t=" + Date.now()), { method: "GET" });
   const d = await res.json();
   if (d && d.status === "success" && Array.isArray(d.directory) && d.directory.length > 0) return d.directory;
   if (Array.isArray(d) && d.length > 0) return d;
@@ -205,7 +219,7 @@ async function fetchDirectoryViaPost() {
   const res = await fetch(window.API_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "getDirectory" })
+    body: JSON.stringify({ action: "getDirectory", sessionToken: getModuleSessionToken() })
   });
   const d = await res.json();
   if (d && d.status === "success" && Array.isArray(d.directory) && d.directory.length > 0) return d.directory;
@@ -309,7 +323,7 @@ function renderTable(data) {
 
   let counter = 1;
   for (const [dept, employees] of Object.entries(groupedData)) {
-    tbody.innerHTML += `<tr class="dept-row"><td colspan="6">${dept}</td></tr>`;
+    tbody.innerHTML += `<tr class="dept-row"><td colspan="6">${escModHtml(dept)}</td></tr>`;
     employees.forEach(emp => {
       let empId = emp.ID || emp.id || ("ROW-" + counter);
       let extVal = emp.EXT !== undefined ? emp.EXT : (emp.Ext || "");
@@ -323,7 +337,7 @@ function renderTable(data) {
       if (mobileRaw) {
         mobileContent = `
           <div class="mobile-cell">
-            <span class="mobile-number-text">${mobileStr}</span>
+            <span class="mobile-number-text">${escModHtml(mobileStr)}</span>
             <div class="quick-actions">
               <a href="tel:${mobileRaw}" onclick="openDirExternalLink(event, 'tel:${mobileRaw}')" class="action-btn-call" title="اتصال"><i class="fas fa-phone-alt"></i></a>
               <a href="https://wa.me/${waNumber}" onclick="openDirExternalLink(event, 'https://wa.me/${waNumber}')" class="action-btn-wa" title="واتساب"><i class="fab fa-whatsapp"></i></a>
@@ -335,9 +349,9 @@ function renderTable(data) {
       tbody.innerHTML += `
         <tr>
           <td>${counter}</td>
-          <td style="font-weight:bold;">${emp.Name || ""}</td>
-          <td>${emp.Role || ""}</td>
-          <td style="color: var(--danger-red); font-weight: bold;" dir="ltr">${extVal}</td>
+          <td style="font-weight:bold;">${escModHtml(emp.Name || "")}</td>
+          <td>${escModHtml(emp.Role || "")}</td>
+          <td style="color: var(--danger-red); font-weight: bold;" dir="ltr">${escModHtml(extVal)}</td>
           <td>${mobileContent}</td>
           <td class="action-cell">
             <div class="action-btns">
@@ -428,6 +442,7 @@ window.saveRecord = async function () {
   const isEdit = directoryData.some(e => String(e.ID) === String(id));
   const payload = {
     action: isEdit ? "editDirectory" : "addDirectory",
+    sessionToken: getModuleSessionToken(),
     performedBy: currentActorName,
     id: id,
     department: dept,
@@ -443,7 +458,6 @@ window.saveRecord = async function () {
   try {
     await fetch(window.API_URL, {
       method: "POST",
-      mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload)
     });
@@ -476,10 +490,10 @@ window.deleteRecord = async function (id) {
   try {
     await fetch(window.API_URL, {
       method: "POST",
-      mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({
         action: "deleteDirectory",
+        sessionToken: getModuleSessionToken(),
         performedBy: currentActorName,
         id: id,
         name: emp ? emp.Name : "",

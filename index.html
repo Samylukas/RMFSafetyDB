@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
-  <link rel="stylesheet" href="style.css?v=2026.14">
+  <link rel="stylesheet" href="style.css?v=2026.16">
   <script defer src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
@@ -885,9 +885,23 @@
 </div>
 
 
-<script src="script.js?v=2026.14"></script>
+<script src="script.js?v=2026.16"></script>
 <script>
 // === INLINE osh.js ===
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Occupational Safety & Health Module (osh.js)
@@ -1070,9 +1084,9 @@ function applyOshServerData(d) {
 
 async function postOshPayloadToServer(payload) {
   try {
+    if (payload && typeof payload === 'object') payload.sessionToken = getModuleSessionToken();
     await fetch(window.API_URL, {
       method: 'POST',
-      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
@@ -1088,14 +1102,15 @@ function syncOshFromServer() {
   fetch(window.API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'getOshEnvData' })
+    body: JSON.stringify({ action: 'getOshEnvData', sessionToken: getModuleSessionToken() })
   })
     .then(r => r.json())
     .then(d => applyOshServerData(d))
     .catch(() => {});
 
   // 2. GET fetch
-  fetch(window.API_URL + '?action=getOshEnvData&_t=' + Date.now(), { method: 'GET' })
+  if (!getModuleSessionToken()) return;
+  fetch(appendModuleToken(window.API_URL + '?action=getOshEnvData&_t=' + Date.now()), { method: 'GET' })
     .then(r => r.json())
     .then(d => applyOshServerData(d))
     .catch(() => {});
@@ -1106,7 +1121,7 @@ function syncOshFromServer() {
     try { applyOshServerData(d); } finally { delete window[cb1]; }
   };
   const s1 = document.createElement('script');
-  s1.src = window.API_URL + '?action=getOshEnvData&_t=' + Date.now() + '&callback=' + cb1;
+  s1.src = appendModuleToken(window.API_URL + '?action=getOshEnvData&_t=' + Date.now() + '&callback=' + cb1);
   s1.onerror = () => { delete window[cb1]; };
   document.body.appendChild(s1);
 
@@ -1116,7 +1131,7 @@ function syncOshFromServer() {
     try { applyOshServerData(d); } finally { delete window[cb2]; }
   };
   const s2 = document.createElement('script');
-  s2.src = window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb2;
+  s2.src = appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb2);
   s2.onerror = () => { delete window[cb2]; };
   document.body.appendChild(s2);
 }
@@ -1724,7 +1739,7 @@ async function sendOshMonthlyEmail() {
   if (!el || el.style.display === 'none') return alert("اضغط على عرض التقرير أولاً!");
   const cvs = await html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
   const imgData = cvs.toDataURL('image/jpeg', 0.85);
-  await fetch(window.API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendReportEmail', subject: `التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}`, htmlBody: `<div dir="rtl"><h2>التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}</h2><img src="cid:monthlyReportImage" style="max-width:100%;"></div>`, imageData: imgData, imageName: `OSH_Report_${mStr}.jpg` }) });
+  await fetch(window.API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendReportEmail', sessionToken: getModuleSessionToken(), subject: `التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}`, htmlBody: `<div dir="rtl"><h2>التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}</h2><img src="cid:monthlyReportImage" style="max-width:100%;"></div>`, imageData: imgData, imageName: `OSH_Report_${mStr}.jpg` }) });
   alert("✅ تم إرسال التقرير بالإيميل بنجاح!");
 }
 
@@ -1759,6 +1774,20 @@ window.sendOshMonthlyEmail = sendOshMonthlyEmail;
 </script>
 <script>
 // === INLINE env.js ===
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Environment & Wildlife Hazard Control Module (env.js)
@@ -1901,9 +1930,9 @@ function applyEnvServerData(d) {
 
 async function postEnvPayloadToServer(payload) {
   try {
+    if (payload && typeof payload === 'object') payload.sessionToken = getModuleSessionToken();
     await fetch(window.API_URL, {
       method: 'POST',
-      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
@@ -1919,14 +1948,15 @@ function syncEnvFromServer() {
   fetch(window.API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'getOshEnvData' })
+    body: JSON.stringify({ action: 'getOshEnvData', sessionToken: getModuleSessionToken() })
   })
     .then(r => r.json())
     .then(d => applyEnvServerData(d))
     .catch(() => {});
 
   // 2. GET fetch
-  fetch(window.API_URL + '?action=getOshEnvData&_t=' + Date.now(), { method: 'GET' })
+  if (!getModuleSessionToken()) return;
+  fetch(appendModuleToken(window.API_URL + '?action=getOshEnvData&_t=' + Date.now()), { method: 'GET' })
     .then(r => r.json())
     .then(d => applyEnvServerData(d))
     .catch(() => {});
@@ -1937,7 +1967,7 @@ function syncEnvFromServer() {
     try { applyEnvServerData(d); } finally { delete window[cb1]; }
   };
   const s1 = document.createElement('script');
-  s1.src = window.API_URL + '?action=getOshEnvData&_t=' + Date.now() + '&callback=' + cb1;
+  s1.src = appendModuleToken(window.API_URL + '?action=getOshEnvData&_t=' + Date.now() + '&callback=' + cb1);
   s1.onerror = () => { delete window[cb1]; };
   document.body.appendChild(s1);
 
@@ -1947,7 +1977,7 @@ function syncEnvFromServer() {
     try { applyEnvServerData(d); } finally { delete window[cb2]; }
   };
   const s2 = document.createElement('script');
-  s2.src = window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb2;
+  s2.src = appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb2);
   s2.onerror = () => { delete window[cb2]; };
   document.body.appendChild(s2);
 }
@@ -2605,7 +2635,7 @@ async function sendEnvMonthlyEmail() {
   if (!el || el.style.display === 'none') return alert("اضغط على عرض التقرير أولاً!");
   const cvs = await html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
   const imgData = cvs.toDataURL('image/jpeg', 0.85);
-  await fetch(window.API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendReportEmail', subject: `التقرير الشهري لقسم البيئة والحياة البرية - ${mStr}`, htmlBody: `<div dir="rtl"><h2>التقرير الشهري لقسم البيئة ومكافحة مخاطر الحياة البرية - ${mStr}</h2><img src="cid:monthlyReportImage" style="max-width:100%;"></div>`, imageData: imgData, imageName: `ENV_Report_${mStr}.jpg` }) });
+  await fetch(window.API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendReportEmail', sessionToken: getModuleSessionToken(), subject: `التقرير الشهري لقسم البيئة والحياة البرية - ${mStr}`, htmlBody: `<div dir="rtl"><h2>التقرير الشهري لقسم البيئة ومكافحة مخاطر الحياة البرية - ${mStr}</h2><img src="cid:monthlyReportImage" style="max-width:100%;"></div>`, imageData: imgData, imageName: `ENV_Report_${mStr}.jpg` }) });
   alert("✅ تم إرسال التقرير بالإيميل بنجاح!");
 }
 
@@ -2639,6 +2669,20 @@ window.sendEnvMonthlyEmail = sendEnvMonthlyEmail;
 </script>
 <script>
 // === INLINE general-report.js ===
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Consolidated General Department Monthly Report (general-report.js)
@@ -2879,6 +2923,7 @@ function applyServerPayloadToGr(d) {
 }
 
 function fetchLiveAllDataForGr() {
+  if (!getModuleSessionToken()) return Promise.resolve(false);
   if (grLiveFetchPromise) return grLiveFetchPromise;
   grLiveFetchPromise = new Promise(resolve => {
     let finished = false;
@@ -2899,12 +2944,12 @@ function fetchLiveAllDataForGr() {
       finish(ok);
     };
     const s = document.createElement('script');
-    s.src = window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb;
+    s.src = appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb);
     s.onerror = () => { delete window[cb]; };
     document.body.appendChild(s);
 
     // 2. Direct GET fetch in parallel
-    fetch(window.API_URL + '?action=getAppData&_t=' + Date.now(), { method: 'GET' })
+    fetch(appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now()), { method: 'GET' })
       .then(r => r.json())
       .then(d => {
         if (applyServerPayloadToGr(d)) {
@@ -2932,6 +2977,23 @@ async function fetchSpiForYearGr(year) {
     if (ls) {
       let pLs = JSON.parse(ls);
       if (pLs && pLs.movements) return pLs;
+    }
+  } catch (e) {}
+  try {
+    const tok = getModuleSessionToken();
+    if (tok) {
+      const r = await fetch(window.API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'getSPIData', sessionToken: tok, year: yStr })
+      });
+      const j = await r.json();
+      if (j && j.status === 'success' && j.data) {
+        window.globalSpiRecords = window.globalSpiRecords || {};
+        window.globalSpiRecords[yStr] = j.data;
+        try { localStorage.setItem('spi_records_' + yStr, JSON.stringify(j.data)); } catch (e) {}
+        return j.data;
+      }
     }
   } catch (e) {}
   return { movements: {}, events: {} };
@@ -4075,6 +4137,7 @@ async function sendGrViaEmail(btn) {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'sendReportEmail',
+        sessionToken: getModuleSessionToken(),
         performedBy: mgrName,
         subject: `التقرير الشهري المجمع لإدارة السلامة والمطابقة - ${mStr}`,
         htmlBody: `<div dir="rtl" style="font-family:Arial,sans-serif;color:#333;"><h2>التقرير الشهري المجمع للإدارة العامة للسلامة والمطابقة - ${mStr}</h2><p>إعداد واعتماد: <b>${mgrName}</b> - مدير إدارة السلامة والمطابقة</p><img src="cid:monthlyReportImage" style="max-width:100%;border:1px solid #ddd;border-radius:8px;"></div>`,
@@ -4105,6 +4168,20 @@ if (document.readyState !== 'loading') {
 </script>
 <script>
 // === INLINE directory.js ===
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Airport Phone Directory Module (directory.js)
@@ -4209,7 +4286,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  window.loadData(false);
+  if (getModuleSessionToken()) window.loadData(false);
 });
 
 window.enableAdminDirectoryMode = function () {
@@ -4289,7 +4366,7 @@ function fetchDirectoryJsonp(actionName) {
       }
     };
 
-    s.src = window.API_URL + "?action=" + actionName + "&_t=" + Date.now() + "&callback=" + cb;
+    s.src = appendModuleToken(window.API_URL + "?action=" + actionName + "&_t=" + Date.now() + "&callback=" + cb);
     s.onerror = () => {
       clearTimeout(timer);
       delete window[cb];
@@ -4301,7 +4378,7 @@ function fetchDirectoryJsonp(actionName) {
 }
 
 async function fetchDirectoryViaGet() {
-  const res = await fetch(window.API_URL + "?action=getDirectoryOnly&_t=" + Date.now(), { method: "GET" });
+  const res = await fetch(appendModuleToken(window.API_URL + "?action=getDirectoryOnly&_t=" + Date.now()), { method: "GET" });
   const d = await res.json();
   if (d && d.status === "success" && Array.isArray(d.directory) && d.directory.length > 0) return d.directory;
   if (Array.isArray(d) && d.length > 0) return d;
@@ -4312,7 +4389,7 @@ async function fetchDirectoryViaPost() {
   const res = await fetch(window.API_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "getDirectory" })
+    body: JSON.stringify({ action: "getDirectory", sessionToken: getModuleSessionToken() })
   });
   const d = await res.json();
   if (d && d.status === "success" && Array.isArray(d.directory) && d.directory.length > 0) return d.directory;
@@ -4416,7 +4493,7 @@ function renderTable(data) {
 
   let counter = 1;
   for (const [dept, employees] of Object.entries(groupedData)) {
-    tbody.innerHTML += `<tr class="dept-row"><td colspan="6">${dept}</td></tr>`;
+    tbody.innerHTML += `<tr class="dept-row"><td colspan="6">${escModHtml(dept)}</td></tr>`;
     employees.forEach(emp => {
       let empId = emp.ID || emp.id || ("ROW-" + counter);
       let extVal = emp.EXT !== undefined ? emp.EXT : (emp.Ext || "");
@@ -4430,7 +4507,7 @@ function renderTable(data) {
       if (mobileRaw) {
         mobileContent = `
           <div class="mobile-cell">
-            <span class="mobile-number-text">${mobileStr}</span>
+            <span class="mobile-number-text">${escModHtml(mobileStr)}</span>
             <div class="quick-actions">
               <a href="tel:${mobileRaw}" onclick="openDirExternalLink(event, 'tel:${mobileRaw}')" class="action-btn-call" title="اتصال"><i class="fas fa-phone-alt"></i></a>
               <a href="https://wa.me/${waNumber}" onclick="openDirExternalLink(event, 'https://wa.me/${waNumber}')" class="action-btn-wa" title="واتساب"><i class="fab fa-whatsapp"></i></a>
@@ -4442,9 +4519,9 @@ function renderTable(data) {
       tbody.innerHTML += `
         <tr>
           <td>${counter}</td>
-          <td style="font-weight:bold;">${emp.Name || ""}</td>
-          <td>${emp.Role || ""}</td>
-          <td style="color: var(--danger-red); font-weight: bold;" dir="ltr">${extVal}</td>
+          <td style="font-weight:bold;">${escModHtml(emp.Name || "")}</td>
+          <td>${escModHtml(emp.Role || "")}</td>
+          <td style="color: var(--danger-red); font-weight: bold;" dir="ltr">${escModHtml(extVal)}</td>
           <td>${mobileContent}</td>
           <td class="action-cell">
             <div class="action-btns">
@@ -4535,6 +4612,7 @@ window.saveRecord = async function () {
   const isEdit = directoryData.some(e => String(e.ID) === String(id));
   const payload = {
     action: isEdit ? "editDirectory" : "addDirectory",
+    sessionToken: getModuleSessionToken(),
     performedBy: currentActorName,
     id: id,
     department: dept,
@@ -4550,7 +4628,6 @@ window.saveRecord = async function () {
   try {
     await fetch(window.API_URL, {
       method: "POST",
-      mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload)
     });
@@ -4583,10 +4660,10 @@ window.deleteRecord = async function (id) {
   try {
     await fetch(window.API_URL, {
       method: "POST",
-      mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({
         action: "deleteDirectory",
+        sessionToken: getModuleSessionToken(),
         performedBy: currentActorName,
         id: id,
         name: emp ? emp.Name : "",

@@ -1,3 +1,17 @@
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Consolidated General Department Monthly Report (general-report.js)
@@ -238,6 +252,7 @@ function applyServerPayloadToGr(d) {
 }
 
 function fetchLiveAllDataForGr() {
+  if (!getModuleSessionToken()) return Promise.resolve(false);
   if (grLiveFetchPromise) return grLiveFetchPromise;
   grLiveFetchPromise = new Promise(resolve => {
     let finished = false;
@@ -258,12 +273,12 @@ function fetchLiveAllDataForGr() {
       finish(ok);
     };
     const s = document.createElement('script');
-    s.src = window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb;
+    s.src = appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb);
     s.onerror = () => { delete window[cb]; };
     document.body.appendChild(s);
 
     // 2. Direct GET fetch in parallel
-    fetch(window.API_URL + '?action=getAppData&_t=' + Date.now(), { method: 'GET' })
+    fetch(appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now()), { method: 'GET' })
       .then(r => r.json())
       .then(d => {
         if (applyServerPayloadToGr(d)) {
@@ -291,6 +306,23 @@ async function fetchSpiForYearGr(year) {
     if (ls) {
       let pLs = JSON.parse(ls);
       if (pLs && pLs.movements) return pLs;
+    }
+  } catch (e) {}
+  try {
+    const tok = getModuleSessionToken();
+    if (tok) {
+      const r = await fetch(window.API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'getSPIData', sessionToken: tok, year: yStr })
+      });
+      const j = await r.json();
+      if (j && j.status === 'success' && j.data) {
+        window.globalSpiRecords = window.globalSpiRecords || {};
+        window.globalSpiRecords[yStr] = j.data;
+        try { localStorage.setItem('spi_records_' + yStr, JSON.stringify(j.data)); } catch (e) {}
+        return j.data;
+      }
     }
   } catch (e) {}
   return { movements: {}, events: {} };
@@ -1434,6 +1466,7 @@ async function sendGrViaEmail(btn) {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'sendReportEmail',
+        sessionToken: getModuleSessionToken(),
         performedBy: mgrName,
         subject: `التقرير الشهري المجمع لإدارة السلامة والمطابقة - ${mStr}`,
         htmlBody: `<div dir="rtl" style="font-family:Arial,sans-serif;color:#333;"><h2>التقرير الشهري المجمع للإدارة العامة للسلامة والمطابقة - ${mStr}</h2><p>إعداد واعتماد: <b>${mgrName}</b> - مدير إدارة السلامة والمطابقة</p><img src="cid:monthlyReportImage" style="max-width:100%;border:1px solid #ddd;border-radius:8px;"></div>`,

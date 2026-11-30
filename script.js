@@ -1,3 +1,43 @@
+// =============================================================================
+// أدوات الحماية وتعقيم المدخلات وإدارة الجلسة الآمنة (V14 Security Helpers)
+// =============================================================================
+window.escapeHtml = function (val) {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+window.safeExternalUrl = function (url) {
+  if (!url) return '';
+  const s = String(url).trim();
+  if (/^(https?:\/\/|blob:|data:image\/(png|jpeg|jpg|webp);base64,|data:application\/pdf;base64,)/i.test(s)) {
+    return s;
+  }
+  return '';
+};
+
+window.getRmfSessionToken = function () {
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+};
+
+window.appendRmfTokenToUrl = function (baseUrl) {
+  const tok = window.getRmfSessionToken();
+  if (!tok) return baseUrl;
+  return baseUrl + (baseUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(tok);
+};
+
+window.getCairoTodayStr = function () {
+  try {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  } catch (e) {
+    return new Date().toISOString().split('T')[0];
+  }
+};
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Main Application Logic (script.js)
@@ -162,6 +202,7 @@ window.rmfUploadAndDownloadOnMobile = async function (dataUrl, filename, mimeTyp
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'saveExportedFile',
+        sessionToken: window.getRmfSessionToken(),
         performedBy: getCurrentActorName(),
         fileName: filename,
         mimeType: mimeType,
@@ -394,19 +435,22 @@ let logoTripleClickTimer = null;
 
 document.addEventListener('DOMContentLoaded', () => {
   try {
-    const cachedUsers = JSON.parse(localStorage.getItem('rmf_users_cache') || '[]');
+    localStorage.removeItem('rmf_users_cache');
+    const cachedUsers = JSON.parse(localStorage.getItem('rmf_public_users') || '[]');
     if (Array.isArray(cachedUsers) && cachedUsers.length > 0) globalUsers = cachedUsers;
   } catch (e) {}
   buildDailyChecklist();
   buildEvaluationForm();
   setupCustomDropdown();
   setupLoginUserDropdown();
-  loadAppDataInit();
+  fetchPublicLoginUsers();
   try {
     const savedSess = sessionStorage.getItem('rmf_user');
-    if (savedSess) {
+    const savedTok = window.getRmfSessionToken();
+    if (savedSess && savedTok) {
       const uObj = JSON.parse(savedSess);
       if (uObj && uObj.Username) {
+        loadAppDataInit();
         currentLoggedInUser = uObj;
         const vSplash = document.getElementById('video-splash-screen');
         if (vSplash) vSplash.style.display = 'none';
@@ -502,80 +546,122 @@ function showLoginScreen() {
   if (passInp) passInp.focus();
 }
 
-function login() {
+function fetchPublicLoginUsers() {
+  const cb = 'jsonpPubUsers_' + Math.round(1000000 * Math.random());
+  window[cb] = function (d) {
+    try {
+      if (d && d.status === 'success' && Array.isArray(d.users) && d.users.length > 0) {
+        globalUsers = d.users.map(u => ({ Username: u.Username, Role: u.Role }));
+        try { localStorage.setItem('rmf_public_users', JSON.stringify(globalUsers)); } catch (e) {}
+        populateUsersDropdown(globalUsers);
+      }
+    } catch (e) {} finally {
+      delete window[cb];
+    }
+  };
+  const s = document.createElement('script');
+  s.src = API_URL + '?action=getLoginUsers&_t=' + Date.now() + '&callback=' + cb;
+  s.onerror = () => { delete window[cb]; };
+  document.body.appendChild(s);
+}
+
+async function login() {
   const u = (document.getElementById('loginUser')?.value || '').trim();
   const p = (document.getElementById('loginPass')?.value || '').trim();
   const err = document.getElementById('loginError');
-  let foundUser = globalUsers.find(user => String(user.Username).trim().toLowerCase() === u.toLowerCase() && String(user.Password).trim() === p);
-
-  if (!foundUser) {
-    if (u.toLowerCase() === 'admin' && p === '1234') foundUser = { Role: 'Admin', Username: 'Admin' };
-    else if ((u.toLowerCase() === 'safety' || u === 'سلامة المطارات') && p === '1234') foundUser = { Role: 'Airport Safety', Username: u };
-    else if ((u.toLowerCase() === 'osh' || u === 'السلامة والصحة المهنية') && p === '1234') foundUser = { Role: 'OSH', Username: u };
-    else if ((u.toLowerCase() === 'env' || u === 'البيئة والحياة البرية') && p === '1234') foundUser = { Role: 'Environment', Username: u };
-    else if ((u.toLowerCase() === 'fire' || u === 'الحماية المدنية') && p === '1234') foundUser = { Role: 'Civil Defense', Username: u };
-    else if (globalUsers.length === 0 && p === '1234') foundUser = { Role: 'Admin', Username: u };
+  const btn = document.querySelector('.login-btn');
+  if (!u || !p) {
+    if (err) { err.innerText = '⚠️ يرجى إدخال اسم المستخدم وكلمة المرور!'; err.style.display = 'block'; }
+    return;
   }
 
-  if (foundUser) {
-    currentLoggedInUser = foundUser;
-    try { sessionStorage.setItem('rmf_user', JSON.stringify(foundUser)); } catch (e) {}
-    try {
-      const logEntry = {
-        Timestamp: new Date().toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' }),
-        Action: 'تسجيل دخول للنظام',
-        Status: 'نجاح',
-        Details: `المستخدم: ${foundUser.Username} | الصلاحية: ${foundUser.Role}`
-      };
-      globalAppLogs.unshift(logEntry);
-      try { localStorage.setItem('rmf_app_logs', JSON.stringify(globalAppLogs)); } catch (e) {}
-      fetch(API_URL, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'logLogin',
-          performedBy: foundUser.Username,
-          username: foundUser.Username,
-          role: foundUser.Role
-        })
-      });
-    } catch (e) {}
-    const lS = document.getElementById('login-screen');
-    if (lS) lS.style.display = 'none';
-    const hdr = document.getElementById('app-header');
-    if (hdr) hdr.style.display = 'flex';
-    if (err) err.style.display = 'none';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري التحقق من الهوية...'; }
+  if (err) err.style.display = 'none';
 
-    const bBtn = document.getElementById('backToMainBtn');
-    const r = (foundUser.Role || '').toLowerCase();
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'authenticateUser', username: u, password: p })
+    });
+    const data = await res.json();
 
-    if (r.includes('admin')) {
-      if (bBtn) bBtn.style.display = 'inline-block';
-      openSection('main-dashboard');
-    } else if (r.includes('safety') || r.includes('مطارات')) {
-      if (bBtn) bBtn.style.display = 'none';
-      openSection('airport-safety-dashboard');
-    } else if (r.includes('osh') || r.includes('صحة') || r.includes('مهنية')) {
-      openOshSection();
-    } else if (r.includes('env') || r.includes('بيئة') || r.includes('برية')) {
-      openEnvSection();
-    } else if (r.includes('fire') || r.includes('حماية') || r.includes('مدنية')) {
-      openCivilDefenseSection();
-    } else {
-      if (bBtn) bBtn.style.display = 'inline-block';
-      openSection('main-dashboard');
+    if (!data || !data.backendVersion) {
+      if (err) {
+        err.innerText = '⚠️ يرجى تحديث ملف Code.gs على Google Apps Script إلى الإصدار V14 ثم عمل New Deployment.';
+        err.style.display = 'block';
+      }
+      return;
     }
-  } else {
-    if (err) err.style.display = 'block';
-    const pInp = document.getElementById('loginPass');
-    if (pInp) { pInp.value = ''; pInp.focus(); }
+
+    if (data.status === 'success' && data.user && data.sessionToken) {
+      const foundUser = { Username: data.user.Username, Role: data.user.Role };
+      currentLoggedInUser = foundUser;
+      try {
+        sessionStorage.setItem('rmf_user', JSON.stringify(foundUser));
+        sessionStorage.setItem('rmf_session_token', data.sessionToken);
+        localStorage.removeItem('rmf_users_cache');
+      } catch (e) {}
+
+      loadAppDataInit();
+
+      const lS = document.getElementById('login-screen');
+      if (lS) lS.style.display = 'none';
+      const hdr = document.getElementById('app-header');
+      if (hdr) hdr.style.display = 'flex';
+      if (err) err.style.display = 'none';
+
+      const bBtn = document.getElementById('backToMainBtn');
+      const r = (foundUser.Role || '').toLowerCase();
+
+      if (r.includes('admin')) {
+        if (bBtn) bBtn.style.display = 'inline-block';
+        openSection('main-dashboard');
+      } else if (r.includes('safety') || r.includes('مطارات')) {
+        if (bBtn) bBtn.style.display = 'none';
+        openSection('airport-safety-dashboard');
+      } else if (r.includes('osh') || r.includes('صحة') || r.includes('مهنية')) {
+        openOshSection();
+      } else if (r.includes('env') || r.includes('بيئة') || r.includes('برية')) {
+        openEnvSection();
+      } else if (r.includes('fire') || r.includes('حماية') || r.includes('مدنية')) {
+        openCivilDefenseSection();
+      } else {
+        if (bBtn) bBtn.style.display = 'inline-block';
+        openSection('main-dashboard');
+      }
+    } else {
+      if (err) {
+        err.innerText = '⚠️ ' + (data.message || 'اسم المستخدم أو كلمة المرور غير صحيحة!');
+        err.style.display = 'block';
+      }
+      const pInp = document.getElementById('loginPass');
+      if (pInp) { pInp.value = ''; pInp.focus(); }
+    }
+  } catch (netErr) {
+    if (err) {
+      err.innerText = '⚠️ تعذر الاتصال بالخادم للتحقق من بيانات الدخول، يرجى التأكد من الاتصال بالإنترنت.';
+      err.style.display = 'block';
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> دخول'; }
   }
 }
 
 function logout() {
+  const tok = window.getRmfSessionToken();
+  if (tok) {
+    fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'logoutSession', sessionToken: tok })
+    }).catch(() => {});
+  }
   currentLoggedInUser = null;
-  try { sessionStorage.removeItem('rmf_user'); } catch (e) {}
+  try {
+    sessionStorage.removeItem('rmf_user');
+    sessionStorage.removeItem('rmf_session_token');
+  } catch (e) {}
   document.querySelectorAll('.content-area').forEach(el => el.style.display = 'none');
   const hdr = document.getElementById('app-header');
   if (hdr) hdr.style.display = 'none';
@@ -705,35 +791,53 @@ function safePost(payload, btn, msgEl, successMsg, callback) {
     btn.dataset.originalHtml = btn.innerHTML;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري الحفظ...';
   }
-  if (payload && typeof payload === 'object' && !payload.performedBy) {
+  if (payload && typeof payload === 'object') {
     payload.performedBy = getCurrentActorName();
+    payload.sessionToken = window.getRmfSessionToken();
   }
   fetch(API_URL, {
     method: 'POST',
-    mode: 'no-cors',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(payload)
-  }).then(() => {
-    if (msgEl) {
-      msgEl.innerText = successMsg || 'تم الحفظ بنجاح!';
-      msgEl.style.color = '#28a745';
-      msgEl.style.display = 'block';
-      setTimeout(() => msgEl.style.display = 'none', 3000);
-    }
-    if (callback) callback();
-  }).catch(err => {
-    console.error(err);
-    if (msgEl) {
-      msgEl.innerText = 'حدث خطأ في الاتصال!';
-      msgEl.style.color = '#dc3545';
-      msgEl.style.display = 'block';
-    }
-  }).finally(() => {
-    if (btn) {
-      btn.disabled = false;
-      if (btn.dataset.originalHtml) btn.innerHTML = btn.dataset.originalHtml;
-    }
-  });
+  })
+    .then(r => r.json())
+    .then(res => {
+      if (res && res.status === 'unauthorized') {
+        alert('⚠️ انتهت صلاحية الجلسة، يرجى إعادة تسجيل الدخول.');
+        logout();
+        return;
+      }
+      if (res && (res.status === 'forbidden' || res.status === 'error')) {
+        alert('⚠️ ' + (res.message || 'تعذر تنفيذ العملية المطلوبة!'));
+        if (msgEl) {
+          msgEl.innerText = res.message || 'تعذر التنفيذ!';
+          msgEl.style.color = '#dc3545';
+          msgEl.style.display = 'block';
+        }
+        return;
+      }
+      if (msgEl) {
+        msgEl.innerText = successMsg || 'تم الحفظ بنجاح!';
+        msgEl.style.color = '#28a745';
+        msgEl.style.display = 'block';
+        setTimeout(() => msgEl.style.display = 'none', 3000);
+      }
+      if (callback) callback(res);
+    })
+    .catch(err => {
+      console.error(err);
+      if (msgEl) {
+        msgEl.innerText = 'حدث خطأ في الاتصال!';
+        msgEl.style.color = '#dc3545';
+        msgEl.style.display = 'block';
+      }
+    })
+    .finally(() => {
+      if (btn) {
+        btn.disabled = false;
+        if (btn.dataset.originalHtml) btn.innerHTML = btn.dataset.originalHtml;
+      }
+    });
 }
 
 function loadAppDataInit() {
@@ -756,13 +860,14 @@ function loadAppDataInit() {
   const cb = 'jsonpInit_' + Math.round(100000 * Math.random());
   window[cb] = function (d) {
     try {
+      if (d && d.status === "unauthorized") { logout(); return; }
       if (d && d.status === "success") {
         globalFleetData = d.fleet ? d.fleet.reverse() : [];
         globalSurveys = d.surveys ? [...d.surveys] : [];
         sortSurveysByDate();
         globalUsers = d.users || [];
         if (globalUsers.length > 0) {
-          try { localStorage.setItem('rmf_users_cache', JSON.stringify(globalUsers)); } catch (e) {}
+          try { localStorage.setItem('rmf_public_users', JSON.stringify(globalUsers)); } catch (e) {}
         }
         if (d.incidents && Array.isArray(d.incidents) && d.incidents.length > 0) {
           globalIncidents = d.incidents;
@@ -781,7 +886,7 @@ function loadAppDataInit() {
           let qObj = { ground: [], fuel: [] };
           d.quarterly.forEach(row => {
             let cT = (row.Company_Type || '').toLowerCase();
-            let dItem = { date: row.Date, quarter: row.Quarter, inspector: row.Inspector, name: row.File_Name, url: row.File_URL };
+            let dItem = { id: row.ID || '', date: row.Date, quarter: row.Quarter, inspector: row.Inspector, name: row.File_Name, url: row.File_URL };
             if (cT.includes('fuel')) qObj.fuel.push(dItem);
             else qObj.ground.push(dItem);
           });
@@ -889,7 +994,9 @@ function loadAppDataInit() {
   };
 
   const s = document.createElement('script');
-  s.src = API_URL + "?action=getAppData&_t=" + Date.now() + "&callback=" + cb;
+  const tok = window.getRmfSessionToken();
+  if (!tok) { delete window[cb]; return; }
+  s.src = window.appendRmfTokenToUrl(API_URL + "?action=getAppData&_t=" + Date.now() + "&callback=" + cb);
   document.body.appendChild(s);
 }
 
@@ -927,7 +1034,7 @@ async function loadFlightScheduleData() {
   try {
     let res = await fetch(API_URL, {
       method: 'POST',
-      body: JSON.stringify({ action: "fetchFlightSchedule" }),
+      body: JSON.stringify({ action: "fetchFlightSchedule", sessionToken: window.getRmfSessionToken() }),
       headers: { "Content-Type": "text/plain;charset=utf-8" }
     });
     let data = await res.json();
@@ -1174,7 +1281,7 @@ async function submitSPI(e) {
       await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'submitSPI', performedBy: getCurrentActorName(), year: year, month: month, movements: movements, spiData: window.globalSpiRecords[year] })
+        body: JSON.stringify({ action: 'submitSPI', sessionToken: window.getRmfSessionToken(), performedBy: getCurrentActorName(), year: year, month: month, movements: movements, spiData: window.globalSpiRecords[year] })
       });
     }
   } catch (err) { console.error(err); }
@@ -1216,7 +1323,7 @@ async function generateSpiReport() {
         let res = await fetch(API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: "getSPIData", year: String(y) })
+          body: JSON.stringify({ action: "getSPIData", sessionToken: window.getRmfSessionToken(), year: String(y) })
         });
         let json = await res.json();
         if (json.status === "success" && json.data) {
@@ -1834,7 +1941,7 @@ function renderSavedDaily() {
   }
   for (let idx = globalDailyInspections.length - 1; idx >= 0; idx--) {
     const rep = globalDailyInspections[idx];
-    if (!rep || !rep.date || rep.date === '-' || rep.date.trim() === '') return;
+    if (!rep || !rep.date || rep.date === '-' || rep.date.trim() === '') continue;
     let cnt = rep.findings ? rep.findings.length : 0;
     let clCnt = 0;
     if (cnt > 0) {
@@ -1865,7 +1972,7 @@ function deleteDailyInspectionRecord(idx) {
   globalDailyInspections.splice(idx, 1);
   renderSavedDaily();
   if (typeof updateDailyNavCounter === 'function') updateDailyNavCounter();
-  safePost({ action: "updateDailyInspection", reportData: { id: repId, findings: [] } });
+  safePost({ action: "deleteDailyInspection", id: repId });
 }
 
 function copyDailyInspection(idx) {
@@ -2136,7 +2243,7 @@ function loadIncidentToForm(idx) {
   s('incRiskSev', inc.Risk_Severity || inc.riskSeverity);
   s('incRiskProb', inc.Risk_Probability || inc.riskProb);
 
-  const attUrl = inc.Attachment_URL || inc.attachment_URL || '';
+  const attUrl = window.safeExternalUrl(inc.Attachment_URL || inc.attachment_URL || '');
   s('incAttach', attUrl);
   s('incDesc', inc.Description || inc.description);
   s('incHazardDesc', inc.Hazard_Description || inc.hazardDesc);
@@ -2146,7 +2253,8 @@ function loadIncidentToForm(idx) {
 
   const prevEl = document.getElementById('incAttachmentPreview');
   if (prevEl) {
-    if (attUrl && attUrl.length > 5) prevEl.innerHTML = `<a href="${attUrl}" target="_blank" style="color:#003366;font-weight:bold;text-decoration:underline;"><i class="fa-solid fa-eye"></i> معاينة المرفق الحالي 👁️</a>`;
+    const safeAtt = window.safeExternalUrl(attUrl);
+    if (safeAtt && safeAtt.length > 5) prevEl.innerHTML = `<a href="${window.escapeHtml(safeAtt)}" target="_blank" rel="noopener noreferrer" style="color:#003366;font-weight:bold;text-decoration:underline;"><i class="fa-solid fa-eye"></i> معاينة المرفق الحالي 👁️</a>`;
     else prevEl.innerHTML = `<span style="color:#888;">لا يوجد مرفق محفوظ لهذه الواقعة</span>`;
   }
   const btn = document.getElementById('submitIncBtn');
@@ -2233,7 +2341,7 @@ async function saveIncident(e) {
   try {
     await fetch(API_URL, {
       method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: currentIncidentEditId ? "updateIncident" : "submitIncident", performedBy: getCurrentActorName(), incidentData: incObj, fileData: fileData, fileName: fileName, mimeType: mimeType })
+      body: JSON.stringify({ action: currentIncidentEditId ? "updateIncident" : "submitIncident", sessionToken: window.getRmfSessionToken(), performedBy: getCurrentActorName(), incidentData: incObj, fileData: fileData, fileName: fileName, mimeType: mimeType })
     });
     if (!globalIncidents) globalIncidents = [];
     let exIdx = globalIncidents.findIndex(x => (x.ID || x.id) === incId);
@@ -2316,7 +2424,7 @@ function renderSavedIncidents() {
 async function deleteIncident(incId) {
   if (!confirm("⚠️ هل أنت متأكد من حذف هذه الواقعة نهائياً من قاعدة البيانات؟")) return;
   try {
-    await fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: "deleteIncident", performedBy: getCurrentActorName(), id: incId }) });
+    await fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: "deleteIncident", sessionToken: window.getRmfSessionToken(), performedBy: getCurrentActorName(), id: incId }) });
     if (globalIncidents) {
       globalIncidents = globalIncidents.filter(x => (x.ID || x.id) !== incId);
       window.globalIncidents = globalIncidents;
@@ -2347,7 +2455,7 @@ function generateIsoPagesHtml(inc) {
   const rec = (inc.Recommendation || inc.recommendation || '-').replace(/\n/g, '<br>');
   const charStr = inc.Characterization || inc.charaterization || '';
   const causesStr = inc.Occurrence_Causes || inc.causes || '';
-  const attUrl = inc.Attachment_URL || inc.attachment_URL || '';
+  const attUrl = window.safeExternalUrl(inc.Attachment_URL || inc.attachment_URL || '');
   const prepBy = inc.Prepared_By || inc.preparedBy || 'إدارة سلامة المطارات';
 
   const isEqAcc = charStr.includes('Equipment') ? '☑' : '☐';
@@ -2439,7 +2547,17 @@ async function submitFOD(e) {
   });
 
   safePost({ action: "submitBulkFOD", fodDataArray: arr }, btn, msg, "تم الحفظ بنجاح!", () => {
-    globalFod = [...globalFod, ...lArr];
+    lArr.forEach(item => {
+      const mKey = String(item.Date || '').slice(0, 7);
+      const locKey = String(item.Location || '').trim().toLowerCase();
+      globalFod = (globalFod || []).filter(ex => {
+        const exM = String(ex.Date || ex.date || '').slice(0, 7);
+        const exL = String(ex.Location || ex.location || '').trim().toLowerCase();
+        return !(exM === mKey && exL === locKey);
+      });
+      globalFod.push(item);
+    });
+    try { localStorage.setItem('rmf_fod', JSON.stringify(globalFod)); } catch (e) {}
     setTimeout(() => { document.getElementById('fodForm').style.display = 'none'; }, 1500);
   });
 }
@@ -2477,7 +2595,7 @@ function exportFodPDF() {
 // =============================================================================
 function openQuarterlyCompany(cType) {
   document.getElementById('quarterlyCompanyType').value = cType;
-  const titleEl = document.getElementById('quarterlyCompanyTitle');
+  const titleEl = document.getElementById('quarterly-company-title') || document.getElementById('quarterlyCompanyTitle');
   if (titleEl) titleEl.innerText = cType === 'ground' ? 'تقارير التفتيش الربع سنوي - شركة الخدمات الأرضية' : 'تقارير التفتيش الربع سنوي - شركة تموين الوقود';
   renderQuarterlyReports(cType);
   const box = document.getElementById('quarterly-company-box');
@@ -2485,10 +2603,11 @@ function openQuarterlyCompany(cType) {
 }
 
 async function viewQuarterlyPdf(url, fileName) {
-  if (!url) return alert('رابط المستند غير صالح!');
-  if (url.startsWith('http')) { window.open(url, '_blank'); return; }
+  const safeUrl = window.safeExternalUrl(url);
+  if (!safeUrl) return alert('رابط المستند غير صالح!');
+  if (safeUrl.startsWith('http')) { window.open(safeUrl, '_blank', 'noopener,noreferrer'); return; }
   try {
-    let base64Parts = url.split(','); let base64Str = base64Parts.length > 1 ? base64Parts[1] : base64Parts[0];
+    let base64Parts = safeUrl.split(','); let base64Str = base64Parts.length > 1 ? base64Parts[1] : base64Parts[0];
     let byteCharacters = atob(base64Str); let byteNumbers = new Uint8Array(byteCharacters.length);
     for (let i = 0; i < byteCharacters.length; i++) byteNumbers[i] = byteCharacters.charCodeAt(i);
     await window.rmfExportPdfBytes(byteNumbers, fileName || 'Quarterly_Inspection.pdf', fileName || 'تقرير التفتيش الربع سنوي');
@@ -2502,7 +2621,11 @@ function renderQuarterlyReports(cType) {
   const list = globalQuarterlyDocs[cType] || [];
   if (list.length === 0) { tb.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:12px;color:#777;">لا توجد تقارير PDF محفوظة لهذه الشركة بعد</td></tr>'; return; }
   list.forEach((doc, idx) => {
-    tb.innerHTML += `<tr style="text-align:center;border-bottom:1px solid #eee;"><td style="padding:6px;" dir="ltr">${doc.date || '-'}</td><td style="padding:6px;font-weight:bold;color:#003366;">${doc.quarter || '-'}</td><td style="padding:6px;">${doc.inspector || '-'}</td><td style="padding:6px;"><button type="button" onclick="viewQuarterlyPdf(globalQuarterlyDocs['${cType}'][${idx}].url, '${doc.name || 'Report'}')" style="background:#dc3545;color:#fff;border:none;padding:5px 12px;border-radius:4px;font-weight:bold;font-size:10.5px;cursor:pointer;"><i class="fa-solid fa-file-pdf"></i> فتح PDF</button></td><td style="padding:6px;"><button type="button" onclick="deleteQuarterlyDoc('${cType}', ${idx})" style="background:#888;color:#fff;border:none;padding:3px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-trash"></i></button></td></tr>`;
+    const safeDate = window.escapeHtml(doc.date || '-');
+    const safeQuarter = window.escapeHtml(doc.quarter || '-');
+    const safeInsp = window.escapeHtml(doc.inspector || '-');
+    const safeNameJs = escapeSingleQuote(doc.name || 'Report');
+    tb.innerHTML += `<tr style="text-align:center;border-bottom:1px solid #eee;"><td style="padding:6px;" dir="ltr">${safeDate}</td><td style="padding:6px;font-weight:bold;color:#003366;">${safeQuarter}</td><td style="padding:6px;">${safeInsp}</td><td style="padding:6px;"><button type="button" onclick="viewQuarterlyPdf(globalQuarterlyDocs['${cType}'][${idx}].url, '${safeNameJs}')" style="background:#dc3545;color:#fff;border:none;padding:5px 12px;border-radius:4px;font-weight:bold;font-size:10.5px;cursor:pointer;"><i class="fa-solid fa-file-pdf"></i> فتح PDF</button></td><td style="padding:6px;"><button type="button" onclick="deleteQuarterlyDoc('${cType}', ${idx})" style="background:#888;color:#fff;border:none;padding:3px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-trash"></i></button></td></tr>`;
   });
 }
 
@@ -2517,17 +2640,36 @@ async function uploadQuarterlyPdf() {
 
   if (!fileInp.files || !fileInp.files[0]) return alert("يرجى اختيار ملف PDF للتقرير!");
   const file = fileInp.files[0];
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    return alert("يُسمح برفع ملفات PDF فقط!");
+  }
   btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري رفع التقرير وحفظه...';
 
   const reader = new FileReader();
   reader.onload = async e => {
     const base64Data = e.target.result;
+    const newId = "Q-" + Date.now();
     try {
-      await fetch(API_URL, {
-        method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: "uploadQuarterlyDoc", performedBy: getCurrentActorName(), companyType: cType, date: dateVal, quarter: qVal, inspector: inspVal, fileName: file.name, fileData: base64Data, mimeType: "application/pdf" })
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: "uploadQuarterlyDoc",
+          sessionToken: window.getRmfSessionToken(),
+          performedBy: getCurrentActorName(),
+          id: newId,
+          companyType: cType,
+          date: dateVal,
+          quarter: qVal,
+          inspector: inspVal,
+          fileName: file.name,
+          fileData: base64Data,
+          mimeType: "application/pdf"
+        })
       });
-      const newDoc = { date: dateVal, quarter: qVal, inspector: inspVal, name: file.name, url: base64Data };
+      const json = await res.json();
+      const savedUrl = (json && json.url) ? json.url : base64Data;
+      const newDoc = { id: newId, date: dateVal, quarter: qVal, inspector: inspVal, name: file.name, url: savedUrl };
       if (!globalQuarterlyDocs[cType]) globalQuarterlyDocs[cType] = [];
       globalQuarterlyDocs[cType].unshift(newDoc);
       try { localStorage.setItem('rmf_quarterly_docs', JSON.stringify(globalQuarterlyDocs)); } catch (err) {}
@@ -2538,12 +2680,13 @@ async function uploadQuarterlyPdf() {
 }
 
 function deleteQuarterlyDoc(cType, idx) {
-  if (!confirm("تأكيد حذف تقرير التفتيش هذا؟")) return;
+  const doc = (globalQuarterlyDocs[cType] || [])[idx];
+  if (!doc || !confirm("تأكيد حذف تقرير التفتيش هذا نهائياً؟")) return;
   globalQuarterlyDocs[cType].splice(idx, 1);
   try { localStorage.setItem('rmf_quarterly_docs', JSON.stringify(globalQuarterlyDocs)); } catch (e) {}
   renderQuarterlyReports(cType);
+  safePost({ action: "deleteQuarterlyDoc", id: doc.id || "", companyType: cType, date: doc.date || "", fileName: doc.name || "" });
 }
-
 
 // =============================================================================
 // 12. قسم التقرير الشهري الشامل (مدمج بمؤشرات SPI التراكمية YTD والتوقيع الجديد)
@@ -2592,7 +2735,7 @@ async function ensureSpiYearData(year) {
       let res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: "getSPIData", year: yStr })
+        body: JSON.stringify({ action: "getSPIData", sessionToken: window.getRmfSessionToken(), year: yStr })
       });
       let json = await res.json();
       if (json.status === "success" && json.data) {
@@ -2928,10 +3071,8 @@ async function generateFullMonthlyReport() {
       iLHtml += `<div style="background: #003366; color: #fff; font-weight: bold; padding: 6px 12px; margin-top: 8px; border-radius: 4px; display: flex; justify-content: space-between; font-size: 11px; direction: ltr;"><span>${ct}</span><span>الإجمالي: ${String(gI[ct].length).padStart(2, '0')}</span></div><div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: left; margin-bottom: 12px;"><thead><tr><th style="width: 6%; text-align: center;">Seq</th><th style="width: 54%; text-align: center;">Description / Action Taken</th><th style="width: 15%; text-align: center;">Date</th><th style="width: 25%; text-align: center;">Airline / Local Agent</th></tr></thead><tbody>`;
       gI[ct].forEach((i, x) => {
         let dt = i.Date ? String(i.Date).split('T')[0] : '';
-        let ds = i.Description ? i.Description.replace(/
-/g, '<br>') : '-';
-        let ac = i.Action_Taken ? i.Action_Taken.replace(/
-/g, '<br>') : '-';
+        let ds = i.Description ? i.Description.replace(/\n/g, '<br>') : '-';
+        let ac = i.Action_Taken ? i.Action_Taken.replace(/\n/g, '<br>') : '-';
         let dsDir = /[؀-ۿ]/.test(ds) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
         let acDir = /[؀-ۿ]/.test(ac) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
         let fInfo = `<b>Airline:</b><br>${i.CAR || '-'}<br><b>Local Agent:</b><br>${i.Equipment_Owned || '-'}<br><b>FLT NO:</b> ${i.Flight_No || '-'}<br><b>REG:</b> ${i.REG || '-'}`;
@@ -3145,1721 +3286,6 @@ async function generateFullMonthlyReport() {
   }
 
   const mNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-  const movMain = mNames.map((_, i) => (dataMain?.movements && dataMain.movements[i + 1]) ? Number(dataMain.movements[i + 1]) : 0);
-  const movComp = isCompare ? mNames.map((_, i) => (dataComp?.movements && dataComp.movements[i + 1]) ? Number(dataComp.movements[i + 1]) : 0) : [];
-  const totMovMain = movMain.reduce((a, b) => a + b, 0);
-  const totMovComp = isCompare ? movComp.reduce((a, b) => a + b, 0) : 0;
-
-  const trendCtx = document.getElementById('spiTrendChart')?.getContext('2d');
-  if (trendCtx) {
-    if (window.spiTrendChartInstance) window.spiTrendChartInstance.destroy();
-    let datasets = [{ label: 'Movements (' + yMain + ')', data: movMain, borderColor: '#28a745', backgroundColor: 'rgba(40,167,69,0.12)', borderWidth: 2.5, pointBackgroundColor: '#28a745', pointBorderColor: '#fff', pointRadius: 4, tension: 0.35, fill: true }];
-    if (isCompare) datasets.push({ label: 'Movements (' + yComp + ')', data: movComp, borderColor: '#003366', backgroundColor: 'rgba(0,51,102,0.06)', borderWidth: 2.5, borderDash: [5, 5], pointBackgroundColor: '#003366', pointBorderColor: '#fff', pointRadius: 4, tension: 0.35, fill: true });
-    window.spiTrendChartInstance = new Chart(trendCtx, { type: 'line', data: { labels: mNames, datasets: datasets }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: true, position: 'top', labels: { font: { family: 'Cairo,sans-serif', weight: 'bold' } } } }, scales: { y: { beginAtZero: true, grid: { color: '#f0f0f0' } }, x: { grid: { color: '#f9f9f9' } } } } });
-  }
-
-  const catTotalsMain = {}, catTotalsComp = {}, itemTotalsMain = {}, itemTotalsComp = {};
-  SPI_CONFIG.forEach(cO => {
-    let cSumM = 0, cSumC = 0;
-    cO.items.forEach(itm => {
-      let itmSumM = 0, itmSumC = 0;
-      for (let m = 1; m <= 12; m++) {
-        itmSumM += ((dataMain?.events && dataMain.events[itm] && dataMain.events[itm][m]) ? Number(dataMain.events[itm][m]) : 0);
-        if (isCompare) itmSumC += ((dataComp?.events && dataComp.events[itm] && dataComp.events[itm][m]) ? Number(dataComp.events[itm][m]) : 0);
-      }
-      itemTotalsMain[itm] = itmSumM; itemTotalsComp[itm] = itmSumC;
-      cSumM += itmSumM; cSumC += itmSumC;
-    });
-    catTotalsMain[cO.category] = cSumM; catTotalsComp[cO.category] = cSumC;
-  });
-
-  const pal = ['#e74c3c', '#e67e22', '#f39c12', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6', '#34495e'];
-
-  const catCtx = document.getElementById('spiCategoryPieChart')?.getContext('2d');
-  if (catCtx) {
-    if (window.spiCategoryPieChartInstance) window.spiCategoryPieChartInstance.destroy();
-    let cLabels = SPI_CONFIG.map(c => c.category);
-    let cCounts = SPI_CONFIG.map(c => catTotalsMain[c.category] || 0);
-    let hasC = cCounts.some(v => v > 0);
-    window.spiCategoryPieChartInstance = new Chart(catCtx, { type: 'doughnut', data: { labels: hasC ? cLabels : ['لا توجد وقائع مسجلة'], datasets: [{ data: hasC ? cCounts : [1], backgroundColor: hasC ? pal : ['#e0e0e0'], borderWidth: 1.5 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { family: 'Cairo,sans-serif', size: 9 } } } } } });
-  }
-
-  const apronCtx = document.getElementById('spiApronPieChart')?.getContext('2d');
-  if (apronCtx) {
-    if (window.spiApronPieChartInstance) window.spiApronPieChartInstance.destroy();
-    let aCat = SPI_CONFIG.find(c => c.category.includes('Taxiway & Apron'));
-    let aLabels = aCat ? aCat.items.map(i => i.replace(/^Reported\s+/i, '')) : [];
-    let aCounts = aCat ? aCat.items.map(i => itemTotalsMain[i] || 0) : [];
-    let hasA = aCounts.some(v => v > 0);
-    window.spiApronPieChartInstance = new Chart(apronCtx, { type: 'pie', data: { labels: hasA ? aLabels : ['لا توجد ملاحظات على الممرات والساحة'], datasets: [{ data: hasA ? aCounts : [1], backgroundColor: hasA ? ['#2980b9', '#3498db', '#1abc9c', '#16a085', '#27ae60', '#2ecc71', '#f39c12', '#e67e22', '#d35400', '#c0392b', '#8e44ad'] : ['#e0e0e0'], borderWidth: 1 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 9, font: { family: 'Cairo,sans-serif', size: 8.5 } } } } } });
-  }
-
-  const wfCtx = document.getElementById('spiWildlifeFodPieChart')?.getContext('2d');
-  if (wfCtx) {
-    if (window.spiWildlifeFodPieChartInstance) window.spiWildlifeFodPieChartInstance.destroy();
-    let g3 = [...((SPI_CONFIG.find(c => c.category.includes('Runway Incursion')) || {}).items || []), ...((SPI_CONFIG.find(c => c.category.includes('Bird / Wildlife')) || {}).items || []), ...((SPI_CONFIG.find(c => c.category.includes('FOD')) || {}).items || [])];
-    let g3L = g3.map(i => i.replace(/^Reported\s+/i, '').replace(/^Inspections in which\s+/i, ''));
-    let g3C = g3.map(i => itemTotalsMain[i] || 0);
-    let hasG3 = g3C.some(v => v > 0);
-    window.spiWildlifeFodPieChartInstance = new Chart(wfCtx, { type: 'doughnut', data: { labels: hasG3 ? g3L.filter((_, idx) => g3C[idx] > 0) : ['لا توجد مؤشرات مسجلة بالمهبط والحياة البرية'], datasets: [{ data: hasG3 ? g3C.filter(v => v > 0) : [1], backgroundColor: hasG3 ? ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#9b59b6'] : ['#e0e0e0'], borderWidth: 1.5 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 9, font: { family: 'Cairo,sans-serif', size: 8.5 } } } } } });
-  }
-
-  const repCtx = document.getElementById('spiSafetyReportsPieChart')?.getContext('2d');
-  if (repCtx) {
-    if (window.spiSafetyReportsPieChartInstance) window.spiSafetyReportsPieChartInstance.destroy();
-    let recTot = itemTotalsMain["Number of received safety reports"] || 0;
-    let clsTot = itemTotalsMain["Number of closed safety reports"] || 0;
-    let openTot = Math.max(0, recTot - clsTot);
-    let ratioPct = recTot > 0 ? ((clsTot / recTot) * 100).toFixed(1) : "0.0";
-    let hasRep = (recTot > 0 || clsTot > 0);
-    window.spiSafetyReportsPieChartInstance = new Chart(repCtx, {
-      type: 'doughnut',
-      data: {
-        labels: hasRep ? [`مغلقة (Closed: ${clsTot}) - ${ratioPct}%`, `مفتوحة / قيد المتابعة (Open: ${openTot})`] : ['لا توجد تقارير سلامة مسجلة'],
-        datasets: [{
-          data: hasRep ? [clsTot, openTot] : [1],
-          backgroundColor: hasRep ? ['#28a745', '#dc3545'] : ['#e0e0e0'],
-          borderWidth: 1.5
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 10, font: { family: 'Cairo,sans-serif', size: 9, weight: 'bold' } } }
-        }
-      }
-    });
-  }
-
-  const matrixBox = document.getElementById('spi-matrix-container');
-  if (!matrixBox) return;
-
-  let tbl = '<table class="report-table" style="width:100%; min-width:850px; border-collapse:collapse; font-size:11px; font-family:Cairo,sans-serif; direction:ltr; text-align:left; border:1px solid #ccc; box-shadow:0 3px 12px rgba(0,0,0,0.06);">';
-  tbl += '<thead><tr style="background:#003366;color:#ffffff;text-align:center;"><th style="padding:10px 8px;text-align:left;min-width:320px;border:1px solid #1a4a75;font-size:12px;">Safety issue / SPI</th>';
-  mNames.forEach(m => { tbl += `<th style="padding:8px 4px;border:1px solid #1a4a75;min-width:42px;font-size:11px;">${m}</th>`; });
-  tbl += `<th style="padding:8px 6px;border:1px solid #1a4a75;min-width:70px;background:#002244;font-size:11.5px;">${yMain} Total</th>`;
-  if (isCompare) { tbl += `<th style="padding:8px 6px;border:1px solid #1a4a75;min-width:70px;background:#1a4a75;font-size:11.5px;">${yComp} Total</th><th style="padding:8px 6px;border:1px solid #1a4a75;min-width:75px;background:#001a33;font-size:11.5px;">Variance (الفرق)</th>`; }
-  tbl += '</tr></thead><tbody>';
-
-  tbl += `<tr style="background:#003366;color:#ffffff;font-weight:bold;text-align:center;"><td style="text-align:left;padding:8px 10px;border:1px solid #1a4a75;">Number of aircraft movements</td>`;
-  movMain.forEach(v => { tbl += `<td style="padding:8px 4px;border:1px solid #1a4a75;">${v > 0 ? v.toLocaleString() : '-'}</td>`; });
-  tbl += `<td style="padding:8px 6px;border:1px solid #1a4a75;background:#002244;font-size:12px;">${totMovMain > 0 ? totMovMain.toLocaleString() : '-'}</td>`;
-  if (isCompare) {
-    let diffMov = totMovMain - totMovComp;
-    let signM = diffMov > 0 ? `+${diffMov.toLocaleString()}` : diffMov.toLocaleString();
-    let colM = diffMov >= 0 ? '#28a745' : '#dc3545';
-    tbl += `<td style="padding:8px 6px;border:1px solid #1a4a75;background:#1a4a75;font-size:12px;">${totMovComp > 0 ? totMovComp.toLocaleString() : '-'}</td><td style="padding:8px 6px;border:1px solid #1a4a75;background:#001a33;font-weight:900;color:${colM};font-size:12px;">${diffMov !== 0 ? signM : '0'}</td>`;
-  }
-  tbl += '</tr>';
-
-  const colSpanCount = isCompare ? 16 : 14;
-  SPI_CONFIG.forEach(cO => {
-    tbl += `<tr style="background:#d9ecf8;color:#003366;font-weight:900;border-top:2px solid #b8daff;"><td colspan="${colSpanCount}" style="padding:8px 10px;text-align:left;font-size:12px;">*${cO.category}</td></tr>`;
-    cO.items.forEach((itm, idx) => {
-      let rowBg = idx % 2 === 0 ? '#ffffff' : '#fcfcfc';
-      let itmSumM = itemTotalsMain[itm] || 0, itmSumC = itemTotalsComp[itm] || 0;
-      tbl += `<tr style="background:${rowBg};text-align:center;" onmouseover="this.style.background='#f1f8ff'" onmouseout="this.style.background='${rowBg}'"><td style="text-align:left;padding:6px 10px;border:1px solid #e0e0e0;color:#333;font-weight:500;">${itm}</td>`;
-      for (let m = 1; m <= 12; m++) {
-        let cnt = (dataMain?.events && dataMain.events[itm] && dataMain.events[itm][m]) ? Number(dataMain.events[itm][m]) : 0;
-        tbl += `<td style="padding:6px 2px;border:1px solid #e0e0e0;">${cnt > 0 ? `<span style="color:#d9534f;font-weight:bold;">${cnt}</span>` : '<span style="color:#bbb;">-</span>'}</td>`;
-      }
-      tbl += `<td style="padding:6px 4px;border:1px solid #e0e0e0;font-weight:bold;background:#fafafa;">${itmSumM > 0 ? `<span style="color:#003366;font-weight:900;background:#e8f4fd;padding:2px 8px;border-radius:4px;border:1px solid #b8daff;">${itmSumM}</span>` : '<span style="color:#bbb;">-</span>'}</td>`;
-      if (isCompare) {
-        let diff = itmSumM - itmSumC;
-        let sign = diff > 0 ? `+${diff}` : diff;
-        let col = diff > 0 ? '#dc3545' : (diff < 0 ? '#28a745' : '#777');
-        tbl += `<td style="padding:6px 4px;border:1px solid #e0e0e0;font-weight:bold;background:#f5f8fb;">${itmSumC > 0 ? itmSumC : '-'}</td><td style="padding:6px 4px;border:1px solid #e0e0e0;font-weight:900;color:${col};background:#fafafa;">${diff !== 0 ? sign : '-'}</td>`;
-      }
-      tbl += '</tr>';
-    });
-  });
-  matrixBox.innerHTML = tbl + '</tbody></table>';
-}
-
-async function exportSpiPDF() {
-  const el = document.getElementById('spi-dashboard-view');
-  const yMain = document.getElementById('spiReportYear')?.value || '2026';
-  const yComp = document.getElementById('spiCompareYear')?.value || 'none';
-  const isComp = (yComp !== 'none' && yComp !== yMain);
-  const btn = (typeof event !== 'undefined' && event) ? event.target?.closest('button') : null;
-  if (!el) return alert('لا يوجد تقرير معروض للطباعة!');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري التصدير...'; }
-  const opt = { margin: [8, 8, 8, 8], filename: `SPI_Report_${yMain}${isComp ? '_vs_' + yComp : ''}.pdf`, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, useCORS: true, logging: false }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' } };
-  try { await window.rmfExportElementToPdf(el, opt.filename, opt, 'مؤشرات الأداء والحركة (SPI)'); } catch (err) { console.error(err); } finally { if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-file-pdf"></i> تصدير (PDF)'; } }
-}
-
-function buildEvaluationForm() {
-  const c = document.getElementById('criteria-container');
-  if (!c) return;
-  c.innerHTML = '';
-  criteriaList.forEach((crit, idx) => {
-    c.innerHTML += `<div class="eval-card"><div class="eval-title">${crit}</div><div class="radio-group"><input type="radio" id="c${idx}_e" name="${crit}" value="Excellent" checked><label for="c${idx}_e" class="lbl-e">E</label><input type="radio" id="c${idx}_g" name="${crit}" value="Good"><label for="c${idx}_g" class="lbl-g">G</label><input type="radio" id="c${idx}_p" name="${crit}" value="Poor"><label for="c${idx}_p" class="lbl-p">P</label><input type="radio" id="c${idx}_n" name="${crit}" value="N/A"><label for="c${idx}_n" class="lbl-n">N/A</label><input type="radio" id="c${idx}_b" name="${crit}" value="Blank"><label for="c${idx}_b" class="lbl-b">B</label></div></div>`;
-  });
-}
-
-function switchTab(t) {
-  document.querySelectorAll('#captain-survey-section .tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('#captain-survey-section .tab-content').forEach(c => c.classList.remove('active'));
-  document.getElementById('btn-' + t)?.classList.add('active');
-  document.getElementById('tab-' + t)?.classList.add('active');
-}
-
-function updateSurveyNavCounter() {
-  const el = document.getElementById('nav-counter');
-  if (el) el.innerText = globalSurveys.length > 0 ? `${currentSurveyIndex + 1} / ${globalSurveys.length}` : `0 / 0`;
-}
-
-function navSurveys(dir) {
-  if (!globalSurveys || globalSurveys.length === 0) return alert("لا توجد استبيانات مسجلة بعد.");
-  if (dir === 'first') currentSurveyIndex = 0;
-  else if (dir === 'last') currentSurveyIndex = globalSurveys.length - 1;
-  else if (dir === 'next') {
-    if (currentSurveyIndex === -1) currentSurveyIndex = globalSurveys.length - 1;
-    else if (currentSurveyIndex < globalSurveys.length - 1) currentSurveyIndex++;
-  } else if (dir === 'prev') {
-    if (currentSurveyIndex === -1) currentSurveyIndex = globalSurveys.length - 1;
-    else if (currentSurveyIndex > 0) currentSurveyIndex--;
-  }
-  if (currentSurveyIndex >= 0 && currentSurveyIndex < globalSurveys.length) {
-    displaySurveyInForm(globalSurveys[currentSurveyIndex]);
-    updateSurveyNavCounter();
-    isSurveyEditMode = false;
-    let b = document.getElementById('submitSurveyBtn');
-    let eBtn = document.getElementById('editSurveyBtn');
-    if (b) { b.disabled = true; b.innerHTML = '<i class="fa-solid fa-eye"></i> وضع العرض'; b.style.backgroundColor = "#6c757d"; }
-    if (eBtn) eBtn.style.display = 'block';
-  }
-}
-
-function displaySurveyInForm(s) {
-  if (!s) return;
-  currentSurveyEditId = s.ID || s.id || null;
-  let dStr = (s.Date || '').toString().trim();
-  if (dStr.includes('T')) dStr = dStr.split('T')[0];
-  document.getElementById('capDate').value = dStr;
-  let tStr = (s.Time || '').toString().trim();
-  if (tStr.includes('T')) {
-    let tPart = tStr.split('T')[1];
-    tStr = tPart.substring(0, 5);
-  } else if (tStr.includes(':')) {
-    let tp = tStr.split(':');
-    let hh = tp[0].trim();
-    if (hh.length === 1) hh = '0' + hh;
-    tStr = hh + ':' + tp[1].substring(0, 2);
-  }
-  document.getElementById('capTime').value = tStr;
-  document.getElementById('fltNo').value = s.Flight_NO || '';
-  document.getElementById('reg').value = s.REG || '';
-  document.getElementById('airline').value = s.CAR || '';
-  document.getElementById('acType').value = s.TYPE || '';
-  document.getElementById('comments').value = s.Captain_Comments || '';
-  criteriaList.forEach(c => {
-    let v = s[c] || "Blank";
-    let r = document.querySelector(`input[name="${c}"][value="${v}"]`);
-    if (r) r.checked = true;
-  });
-}
-
-function enableSurveyEdit() {
-  isSurveyEditMode = true;
-  let b = document.getElementById('submitSurveyBtn');
-  let eBtn = document.getElementById('editSurveyBtn');
-  if (b) { b.disabled = false; b.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> تحديث بيانات الاستبيان'; b.style.backgroundColor = "#e67e22"; }
-  if (eBtn) eBtn.style.display = 'none';
-}
-
-function clearFormForNew() {
-  currentSurveyIndex = -1;
-  isSurveyEditMode = false;
-  currentSurveyEditId = null;
-  document.getElementById('surveyForm').reset();
-  updateSurveyNavCounter();
-  let b = document.getElementById('submitSurveyBtn');
-  let eBtn = document.getElementById('editSurveyBtn');
-  if (b) { b.disabled = false; b.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> حفظ بيانات الاستبيان'; b.style.backgroundColor = "var(--primary)"; }
-  if (eBtn) eBtn.style.display = 'none';
-  let now = new Date().toISOString();
-  document.getElementById('capDate').value = now.split('T')[0];
-  document.getElementById('capTime').value = now.split('T')[1].substring(0, 5);
-}
-
-function submitSurvey(e) {
-  if (e) e.preventDefault();
-  const btn = document.getElementById('submitSurveyBtn');
-  const msg = document.getElementById('surveyMsg');
-  const reg = document.getElementById('reg').value.toUpperCase().trim();
-  const airline = document.getElementById('airline').value.toUpperCase().trim();
-  const type = document.getElementById('acType').value.toUpperCase().trim();
-  if (!reg || !airline) return alert("يرجى إدخال حروف التسجيل وشركة الطيران!");
-
-  let sObj = {
-    "id": isSurveyEditMode ? currentSurveyEditId : null,
-    "Date": document.getElementById('capDate').value,
-    "Time": document.getElementById('capTime').value,
-    "Flight_NO": document.getElementById('fltNo').value,
-    "REG": reg,
-    "CAR": airline,
-    "TYPE": type,
-    "Captain_Comments": document.getElementById('comments').value
-  };
-
-  criteriaList.forEach(crit => {
-    let sel = document.querySelector(`input[name="${crit}"]:checked`);
-    sObj[crit] = sel ? sel.value : "Blank";
-  });
-
-  safePost({ action: isSurveyEditMode ? "updateSurvey" : "submitSurvey", surveyData: sObj }, btn, msg, "تم الحفظ وحفظ الطائرة بنجاح!", (res) => {
-    if (isSurveyEditMode) {
-      let exIdx = globalSurveys.findIndex(x => (x.ID || x.id) === currentSurveyEditId);
-      if (exIdx > -1) globalSurveys[exIdx] = sObj;
-    } else {
-      sObj.ID = res ? res.id : ("S-" + Date.now());
-      globalSurveys.unshift(sObj);
-    }
-    sortSurveysByDate();
-    let exists = globalFleetData.some(a => (a.REG || '').toString().toUpperCase().trim() === reg);
-    if (!exists) {
-      globalFleetData.unshift({ REG: reg, TYPE: type, CAR: airline, Handling: 'EMAAS', Country: '-' });
-      populateFilterSelect('surveyFilterReg', globalFleetData, 'REG', 'reg');
-      populateFilterSelect('surveyFilterAirline', globalFleetData, 'CAR', 'car');
-    }
-    updateSurveyNavCounter();
-    setTimeout(() => clearFormForNew(), 1500);
-  });
-}
-
-function generateModernReport() {
-  let fromD = document.getElementById('fromDate').value;
-  let toD = document.getElementById('toDate').value;
-  if (!fromD || !toD) return alert("اختر الفترة أولاً");
-  let fd = new Date(fromD);
-  let td = new Date(toD);
-  td.setHours(23, 59, 59, 999);
-  let selAir = document.getElementById('surveyFilterAirline')?.value || 'ALL';
-  let selReg = document.getElementById('surveyFilterReg')?.value || 'ALL';
-  document.getElementById('printable-report').style.display = 'block';
-
-  let flt = globalSurveys.filter(s => {
-    let sd = new Date(s.Date);
-    let cAir = (selAir === 'ALL') || (s.CAR === selAir);
-    let cReg = (selReg === 'ALL') || (s.REG === selReg);
-    return sd >= fd && sd <= td && cAir && cReg;
-  });
-
-  document.getElementById('report-date-range').innerText = `الفترة من ${fromD} إلى ${toD}`;
-  document.getElementById('stat-total').innerText = flt.length;
-  let aC = {}, dC = {}, eC = { "Excellent": 0, "Good": 0, "Poor": 0, "N/A": 0, "Blank": 0 }, cList = [];
-  const tb = document.getElementById('flights-eval-tbody');
-  tb.innerHTML = '';
-  let mS = { "Excellent": {}, "Good": {}, "Poor": {}, "N/A": {}, "Blank": {} };
-  criteriaList.forEach(crit => { mS["Excellent"][crit] = 0; mS["Good"][crit] = 0; mS["Poor"][crit] = 0; mS["N/A"][crit] = 0; mS["Blank"][crit] = 0; });
-
-  flt.forEach(s => {
-    if (s.CAR) aC[s.CAR] = (aC[s.CAR] || 0) + 1;
-    let ds = s.Date ? String(s.Date).split('T')[0] : 'Unknown';
-    dC[ds] = (dC[ds] || 0) + 1;
-    let fC = { "Excellent": 0, "Good": 0, "Poor": 0, "N/A": 0, "Blank": 0 };
-    criteriaList.forEach(crit => {
-      let v = s[crit] || "Blank";
-      if (fC[v] !== undefined) fC[v]++;
-      if (eC[v] !== undefined) eC[v]++;
-      if (mS[v]) mS[v][crit]++;
-    });
-    if (s.Captain_Comments && s.Captain_Comments.trim() !== "") cList.push(s);
-    tb.innerHTML += `<tr><td><b>${s.CAR || ''}</b></td><td>${s.Flight_NO || ''}</td><td>${ds}</td><td>${s.REG || ''}</td><td style="color:#28a745;font-weight:bold;">${fC["Excellent"]}</td><td style="color:#ffc107;font-weight:bold;">${fC["Good"]}</td><td style="color:#dc3545;font-weight:bold;">${fC["Poor"]}</td><td>${fC["N/A"]}</td><td>${fC["Blank"]}</td></tr>`;
-  });
-
-  document.getElementById('stat-airlines').innerText = Object.keys(aC).length;
-  let totE = Object.values(eC).reduce((a, b) => a + b, 0);
-  document.getElementById('stat-excellent').innerText = `${totE > 0 ? Math.round((eC["Excellent"] / totE) * 100) : 0}%`;
-
-  if (chartInstances.air) chartInstances.air.destroy();
-  if (chartInstances.dates) chartInstances.dates.destroy();
-  if (chartInstances.eval) chartInstances.eval.destroy();
-  Chart.defaults.font.family = "'Cairo', sans-serif";
-
-  let ctxEval = document.getElementById('evalChart')?.getContext('2d');
-  if (ctxEval) {
-    chartInstances.eval = new Chart(ctxEval, { type: 'doughnut', data: { labels: ['ممتاز', 'جيد', 'ضعيف', 'غير منطبق', 'فارغ'], datasets: [{ data: [eC["Excellent"] || 0, eC["Good"] || 0, eC["Poor"] || 0, eC["N/A"] || 0, eC["Blank"] || 0], backgroundColor: ['#28a745', '#ffc107', '#dc3545', '#6c757d', '#003366'], borderWidth: 1 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top', labels: { boxWidth: 12, font: { size: 10 } } } } } });
-  }
-
-  let ctxAir = document.getElementById('airlinesChart')?.getContext('2d');
-  if (ctxAir) {
-    chartInstances.air = new Chart(ctxAir, { type: 'bar', data: { labels: Object.keys(aC), datasets: [{ label: 'الاستبيانات', data: Object.values(aC), backgroundColor: '#003366', borderRadius: 4 }] }, options: { responsive: true, maintainAspectRatio: false } });
-  }
-
-  let ctxDates = document.getElementById('datesChart')?.getContext('2d');
-  if (ctxDates) {
-    chartInstances.dates = new Chart(ctxDates, { type: 'line', data: { labels: Object.keys(dC).sort(), datasets: [{ label: 'النشاط اليومي', data: Object.keys(dC).sort().map(d => dC[d]), borderColor: '#f39c12', tension: 0.3 }] }, options: { responsive: true, maintainAspectRatio: false } });
-  }
-
-  let eH = `<div class="avoid-page-break" style="margin-top:35px;direction:ltr;"><h3 style="color:#003366;text-align:center;margin-bottom:12px;font-size:1.2rem;">Safety Captain Survey Report Evaluation Matrix</h3><div style="width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:15px; border:1px solid #ccc; border-radius:6px;"><table style="width:100%; min-width:650px; border-collapse:collapse; font-size:11px; text-align:center;"><thead><tr style="background:#003366;color:#fff;"><th style="padding:8px;text-align:left;width:40%;">Evaluation Criteria</th><th style="padding:8px;background:#28a745;">Excellent</th><th style="padding:8px;background:#ffc107;color:#000;">Good</th><th style="padding:8px;background:#dc3545;">Poor</th><th style="padding:8px;background:#6c757d;">N/A</th><th style="padding:8px;background:#1a2a6c;">Blank</th></tr></thead><tbody>`;
-  criteriaList.forEach(crit => {
-    eH += `<tr><td style="padding:6px 10px;border:1px solid #ccc;text-align:left;font-weight:bold;background:#f9f9f9;">${crit}</td><td style="padding:6px;border:1px solid #ccc;font-weight:bold;color:${mS["Excellent"][crit] > 0 ? '#28a745' : '#aaa'};">${mS["Excellent"][crit] || 0}</td><td style="padding:6px;border:1px solid #ccc;font-weight:bold;color:${mS["Good"][crit] > 0 ? '#ffc107' : '#aaa'};">${mS["Good"][crit] || 0}</td><td style="padding:6px;border:1px solid #ccc;font-weight:bold;color:${mS["Poor"][crit] > 0 ? '#dc3545' : '#bbb'};">${mS["Poor"][crit] || 0}</td><td style="padding:6px;border:1px solid #ccc;color:#555;">${mS["N/A"][crit] || 0}</td><td style="padding:6px;border:1px solid #ccc;color:#555;">${mS["Blank"][crit] || 0}</td></tr>`;
-  });
-  eH += `</tbody></table></div></div>
-  <div class="avoid-page-break" style="margin-top:35px;direction:ltr;text-align:left;"><h3 style="color:#003366;margin-bottom:10px;">Captain Comments & Observations:</h3><div style="width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:15px; border:1px solid #000; border-radius:6px;"><table class="avoid-page-break" style="width:100%; min-width:650px; border-collapse:collapse; font-size:11px;"><thead style="background:#e6e6e6;"><tr><th style="padding:6px;border:1px solid #000;">Airline</th><th style="padding:6px;border:1px solid #000;">FLTNO</th><th style="padding:6px;border:1px solid #000;">Type</th><th style="padding:6px;border:1px solid #000;">Date</th><th style="padding:6px;border:1px solid #000;">REG</th><th style="padding:6px;border:1px solid #000;">Comments</th></tr></thead><tbody>`;
-  if (cList.length === 0) eH += `<tr><td colspan="6" style="text-align:center;padding:10px;">No comments.</td></tr>`;
-  else cList.forEach(s => { eH += `<tr><td style="border:1px solid #000;padding:6px;">${s.CAR || '-'}</td><td style="border:1px solid #000;padding:6px;">${s.Flight_NO || '-'}</td><td style="border:1px solid #000;padding:6px;">${s.TYPE || '-'}</td><td style="border:1px solid #000;padding:6px;">${s.Date ? String(s.Date).split('T')[0] : ''}</td><td style="border:1px solid #000;padding:6px;">${s.REG || '-'}</td><td style="border:1px solid #000;padding:6px;">${s.Captain_Comments}</td></tr>`; });
-  eH += `</tbody></table></div></div>`;
-  document.getElementById('additional-tables-container').innerHTML = eH;
-}
-
-function exportModernPDF() {
-  window.rmfExportElementToPdf(document.getElementById('printable-report'), 'Captain_Surveys_Report.pdf', { margin: 0.3, filename: 'Captain_Surveys_Report.pdf', image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2 }, jsPDF: { orientation: 'portrait', unit: 'in', format: 'a4' }, pagebreak: { mode: 'css', avoid: ['tr', 'table', '.avoid-page-break'] } }, 'تقرير استبيان الكابتن (PDF)');
-}
-
-function setupCustomDropdown() {
-  const inp = document.getElementById('reg');
-  const arr = document.getElementById('regArrowBtn');
-  const lst = document.getElementById('regDropdownList');
-  if (inp && arr && lst) {
-    arr.addEventListener('click', e => { e.stopPropagation(); lst.classList.toggle('show'); filterRegOptions(true); });
-    inp.addEventListener('input', () => { lst.classList.add('show'); filterRegOptions(false); let val = inp.value.toUpperCase().trim(); let f = globalFleetData.find(a => (a.REG || '').toString().toUpperCase().trim() === val); if (f) { document.getElementById('airline').value = f.CAR || ''; document.getElementById('acType').value = f.TYPE || ''; } });
-    document.addEventListener('click', () => lst.classList.remove('show'));
-  }
-}
-
-function filterRegOptions(all) {
-  const inp = document.getElementById('reg');
-  const lst = document.getElementById('regDropdownList');
-  let val = inp.value.toUpperCase();
-  lst.innerHTML = '';
-  let m = all ? globalFleetData : globalFleetData.filter(a => String(a.REG).toUpperCase().includes(val));
-  m.forEach(a => {
-    let d = document.createElement('div');
-    d.className = 'custom-dropdown-item';
-    d.innerHTML = `${a.REG} <span style="font-size:0.75rem;color:#777;float:right;">${a.CAR}</span>`;
-    d.onclick = () => { inp.value = a.REG; document.getElementById('airline').value = a.CAR || ""; document.getElementById('acType').value = a.TYPE || ""; lst.classList.remove('show'); };
-    lst.appendChild(d);
-  });
-}
-
-
-// =============================================================================
-// 8. قسم الفحص اليومي لمنطقة التحركات الجوية (Daily Inspection Module)
-// =============================================================================
-function buildDailyChecklist() {
-  const g = document.getElementById('checklist-container');
-  if (!g) return;
-  g.innerHTML = "";
-  let cI = 0;
-  Object.keys(dailyChecklistDataISO).forEach(k => {
-    let d = dailyChecklistDataISO[k];
-    let h = `<div class="checklist-column">`;
-    const rS = (t, items) => {
-      h += `<div class="checklist-header">${t}</div>`;
-      items.forEach(it => {
-        let opts = responsibleDepts.map(dp => `<option value="${dp}">${dp}</option>`).join('');
-        h += `<div class="check-item"><div class="check-item-row"><input type="checkbox" id="chk_${cI}" value="${t}|${it}" onchange="toggleInputs(${cI})"><label for="chk_${cI}">${it}</label></div><div id="inputs_${cI}" class="check-inputs" style="display:none;flex-direction:column;gap:8px;margin-top:8px;padding:10px;background:#fdfdfd;border-right:4px solid #dc3545;border-radius:4px;"><input type="text" id="note_${cI}" placeholder="تفاصيل الملاحظة..." style="width:100%;padding:7px;border:1px solid #ccc;border-radius:4px;box-sizing:border-box;"><div style="display:flex;gap:5px;"><input type="text" id="loc_${cI}" placeholder="المكان..." style="flex:1;padding:7px;border:1px solid #ccc;border-radius:4px;"><select id="resp_${cI}" style="flex:1;padding:7px;border:1px solid #ccc;border-radius:4px;"><option value="" disabled selected>الجهة...</option>${opts}</select></div><input type="hidden" id="actionTaken_${cI}" value=""><input type="hidden" id="status_${cI}" value="مفتوح"><button type="button" id="rectifyBtn_${cI}" onclick="toggleRectifyFinding(this, ${cI})" style="background:#28a745;color:#fff;border:none;padding:8px;border-radius:6px;cursor:pointer;font-weight:bold;width:100%;display:flex;align-items:center;justify-content:center;gap:6px;"><i class="fa-solid fa-circle-check"></i> إغلاق وتلافي هذه الملاحظة الآن</button></div></div>`;
-        cI++;
-      });
-    };
-    rS(d.title, d.items);
-    if (d.title2) rS(d.title2, d.items2);
-    if (d.title3) rS(d.title3, d.items3);
-    h += `</div>`;
-    g.innerHTML += h;
-  });
-}
-
-window.toggleInputs = function (idx) {
-  const chk = document.getElementById('chk_' + idx);
-  const inps = document.getElementById('inputs_' + idx);
-  if (chk && inps) inps.style.display = chk.checked ? 'flex' : 'none';
-};
-
-function toggleRectifyFinding(btn, idx) {
-  let stInp = document.getElementById(`status_${idx}`);
-  let actInp = document.getElementById(`actionTaken_${idx}`);
-  let today = new Date().toISOString().split('T')[0];
-
-  if (!stInp) {
-    stInp = document.createElement('input'); stInp.type = 'hidden'; stInp.id = `status_${idx}`; stInp.value = 'مفتوح'; btn.parentNode.appendChild(stInp);
-  }
-  if (stInp.value !== 'مغلق') {
-    stInp.value = 'مغلق';
-    btn.style.backgroundColor = '#155724';
-    btn.innerHTML = `<i class="fa-solid fa-check-double"></i> تم تلافي وإغلاق الملاحظة بتاريـخ (${today})`;
-    if (actInp) {
-      let curr = actInp.value.replace(/\[تم تلافي الملحوظة بتاريخ.*?\]/g, '').trim();
-      actInp.value = (curr ? curr + ' - ' : '') + `[تم تلافي الملحوظة بتاريخ ${today}]`;
-    }
-  } else {
-    stInp.value = 'مفتوح';
-    btn.style.backgroundColor = '#28a745';
-    btn.innerHTML = `<i class="fa-solid fa-circle-check"></i> إغلاق وتلافي هذه الملاحظة الآن`;
-    if (actInp) actInp.value = actInp.value.replace(/\[تم تلافي الملحوظة بتاريخ.*?\]/g, '').trim();
-  }
-}
-
-function switchDailyTab(tab) {
-  document.querySelectorAll('#daily-inspection-section .tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('#daily-inspection-section .tab-content').forEach(c => c.classList.remove('active'));
-  document.getElementById('btn-daily-' + tab)?.classList.add('active');
-  document.getElementById('tab-daily-' + tab)?.classList.add('active');
-}
-
-function updateDailyNavCounter() {
-  const el = document.getElementById('nav-daily-counter');
-  if (el) el.innerText = globalDailyInspections.length > 0 ? `${currentDailyIndex + 1} / ${globalDailyInspections.length}` : `0 / 0`;
-}
-
-function clearDailyFormForNew() {
-  currentDailyIndex = -1; isDailyEditMode = false; currentDailyEditId = null;
-  document.getElementById('dailyForm').reset();
-  document.querySelectorAll('#checklist-container input[type="checkbox"]').forEach(c => c.checked = false);
-  document.querySelectorAll('.check-inputs').forEach(el => el.style.display = 'none');
-  let b = document.getElementById('submitDailyBtn');
-  if (b) { b.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> حفظ الجولة'; b.style.backgroundColor = "var(--primary)"; }
-  let now = new Date().toISOString();
-  document.getElementById('dailyDate').value = now.split('T')[0];
-  document.getElementById('dailyTime').value = now.split('T')[1].substring(0, 5);
-  updateDailyNavCounter();
-}
-
-function navDaily(dir) {
-  if (!globalDailyInspections || globalDailyInspections.length === 0) return alert("لا توجد فحوصات مسجلة.");
-  if (dir === 'first') currentDailyIndex = 0;
-  else if (dir === 'last') currentDailyIndex = globalDailyInspections.length - 1;
-  else if (dir === 'next') {
-    if (currentDailyIndex === -1) currentDailyIndex = globalDailyInspections.length - 1;
-    else if (currentDailyIndex < globalDailyInspections.length - 1) currentDailyIndex++;
-  } else if (dir === 'prev') {
-    if (currentDailyIndex === -1) currentDailyIndex = globalDailyInspections.length - 1;
-    else if (currentDailyIndex > 0) currentDailyIndex--;
-  }
-  if (currentDailyIndex >= 0 && currentDailyIndex < globalDailyInspections.length) loadDailyInspectionToForm(currentDailyIndex);
-}
-
-function loadDailyInspectionToForm(idx) {
-  if (!globalDailyInspections || idx < 0 || idx >= globalDailyInspections.length) return;
-  currentDailyIndex = idx;
-  let rep = globalDailyInspections[currentDailyIndex];
-  if (!rep) return;
-  if (typeof switchDailyTab === 'function') switchDailyTab('entry');
-  const f = document.getElementById('dailyForm');
-  if (f) f.reset();
-  document.querySelectorAll('.check-inputs').forEach(el => el.style.display = 'none');
-
-  const dD = document.getElementById('dailyDate'), dT = document.getElementById('dailyTime'), dS = document.getElementById('dailyShift'), dI = document.getElementById('dailyInspector');
-  if (dD) dD.value = rep.date || '';
-  if (dT) dT.value = rep.time || '';
-  if (dS) dS.value = rep.shift || 'صباحي';
-  if (dI) dI.value = rep.inspector || '';
-
-  if (rep.findings && rep.findings.length > 0) {
-    document.querySelectorAll('#checklist-container input[type="checkbox"]').forEach((chk, chkIdx) => {
-      let parts = chk.value.split('|'), cat = parts[0].trim(), itm = parts[1].trim();
-      let found = rep.findings.find(x => (x.category || '').trim() === cat && (x.item || '').trim() === itm);
-      if (found) {
-        chk.checked = true;
-        let inDiv = document.getElementById(`inputs_${chkIdx}`);
-        if (inDiv) inDiv.style.display = 'flex';
-        let fn = found.note || "", nT = "تم الرصد", aT = "";
-        try { let m = fn.match(/الملاحظة: (.*?) - الإجراء: (.*?) - تاريخ التلافي: (.*)/); if (m) { nT = m[1]; aT = m[2]; } else { nT = fn; } } catch (e) {}
-        if (document.getElementById(`note_${chkIdx}`)) document.getElementById(`note_${chkIdx}`).value = nT;
-        if (document.getElementById(`actionTaken_${chkIdx}`)) document.getElementById(`actionTaken_${chkIdx}`).value = aT;
-        if (document.getElementById(`loc_${chkIdx}`)) document.getElementById(`loc_${chkIdx}`).value = found.location || "";
-        if (document.getElementById(`resp_${chkIdx}`)) document.getElementById(`resp_${chkIdx}`).value = found.responsible || "";
-
-        let isClosed = (found.status === 'مغلق' || found.status === 'Closed' || fn.includes('تم تلافي') || aT.includes('تم تلافي'));
-        let st = document.getElementById(`status_${chkIdx}`);
-        let btn = document.getElementById(`rectifyBtn_${chkIdx}`);
-        if (st) st.value = isClosed ? "مغلق" : "مفتوح";
-        if (btn) {
-          if (isClosed) { btn.style.backgroundColor = '#155724'; btn.innerHTML = `<i class="fa-solid fa-check-double"></i> تم تلافي وإغلاق الملاحظة`; }
-          else { btn.style.backgroundColor = '#28a745'; btn.innerHTML = `<i class="fa-solid fa-circle-check"></i> إغلاق وتلافي هذه الملاحظة الآن`; }
-        }
-      }
-    });
-  }
-  if (typeof updateDailyNavCounter === 'function') updateDailyNavCounter();
-  isDailyEditMode = true; currentDailyEditId = rep.id;
-  let btn = document.getElementById('submitDailyBtn');
-  if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> حفظ التعديلات وتحديث الحالة'; btn.style.backgroundColor = "#ffc107"; btn.style.color = "#000"; }
-}
-
-function submitDailyInspection(e) {
-  if (e) e.preventDefault();
-  const btn = document.getElementById('submitDailyBtn');
-  const msg = document.getElementById('dailyMsg');
-  const dD = document.getElementById('dailyDate')?.value || '';
-  const dT = document.getElementById('dailyTime')?.value || '';
-  const dS = document.getElementById('dailyShift')?.value || 'صباحي';
-  const dI = document.getElementById('dailyInspector')?.value || '';
-  if (!dD) return alert('يرجى تحديد تاريخ الفحص');
-
-  let fList = [];
-  document.querySelectorAll('#checklist-container input[type="checkbox"]').forEach((chk, chkIdx) => {
-    if (chk.checked) {
-      let p = chk.value.split('|'), cat = p[0].trim(), itm = p[1] ? p[1].trim() : '';
-      let noteVal = document.getElementById(`note_${chkIdx}`)?.value || '';
-      let locVal = document.getElementById(`loc_${chkIdx}`)?.value || '';
-      let respVal = document.getElementById(`resp_${chkIdx}`)?.value || '';
-      let actVal = document.getElementById(`actionTaken_${chkIdx}`)?.value || '';
-      let tDateVal = document.getElementById(`targetDate_${chkIdx}`)?.value || '';
-      let stVal = document.getElementById(`status_${chkIdx}`)?.value || 'مفتوح';
-
-      if (stVal === 'مغلق' || actVal.includes('تم تلافي')) {
-        stVal = 'مغلق';
-        if (!actVal.includes('تم تلافي')) { let todayStr = new Date().toISOString().split('T')[0]; actVal += (actVal ? ' - ' : '') + `[تم تلافي الملحوظة بتاريخ ${tDateVal || todayStr}]`; }
-      }
-      let fullNote = `الملاحظة: ${noteVal} - الإجراء: ${actVal || 'لم يحدد'} - تاريخ التلافي: ${tDateVal || (stVal === 'مغلق' ? new Date().toISOString().split('T')[0] : 'غير محدد')}`;
-      fList.push({ category: cat, item: itm, location: locVal, responsible: respVal, note: fullNote, status: stVal });
-    }
-  });
-
-  let reportId = isDailyEditMode ? (currentDailyEditId || Date.now()) : Date.now();
-  let repObj = { id: reportId, date: dD, time: dT, shift: dS, inspector: dI, findings: fList };
-  if (isDailyEditMode && typeof currentDailyIndex === 'number' && currentDailyIndex >= 0 && currentDailyIndex < globalDailyInspections.length) {
-    globalDailyInspections[currentDailyIndex] = repObj;
-  } else {
-    globalDailyInspections.unshift(repObj);
-  }
-  sortDailyInspectionsByDate();
-  currentDailyIndex = globalDailyInspections.findIndex(x => x.id === repObj.id);
-  if (currentDailyIndex < 0) currentDailyIndex = 0;
-  renderSavedDaily();
-  if (typeof updateDailyNavCounter === 'function') updateDailyNavCounter();
-
-  let act = isDailyEditMode ? 'updateDailyInspection' : 'submitDailyInspection';
-  safePost({ action: act, reportData: repObj }, btn, msg, 'تم الحفظ في جوجل شيت بنجاح!', () => {
-    alert('✅ تم تثبيت الفحص في جوجل شيت بنجاح!');
-    isDailyEditMode = false; currentDailyEditId = null;
-    if (typeof generateIsoDailyReport === 'function') generateIsoDailyReport(repObj);
-  });
-}
-
-function renderSavedDaily() {
-  const tb = document.getElementById('saved-daily-tbody');
-  if (!tb) return;
-  tb.innerHTML = "";
-  if (typeof updateDailyNavCounter === 'function') updateDailyNavCounter();
-  if (!globalDailyInspections || globalDailyInspections.length === 0) {
-    tb.innerHTML = "<tr><td colspan='6' style='color:#777; font-weight:bold; text-align:center;'>لا توجد فحوصات محفوظة.</td></tr>";
-    return;
-  }
-  for (let idx = globalDailyInspections.length - 1; idx >= 0; idx--) {
-    const rep = globalDailyInspections[idx];
-    if (!rep || !rep.date || rep.date === '-' || rep.date.trim() === '') return;
-    let cnt = rep.findings ? rep.findings.length : 0;
-    let clCnt = 0;
-    if (cnt > 0) {
-      rep.findings.forEach(f => {
-        let st = String(f.status || f.Status || '').trim().toLowerCase();
-        let nt = String(f.note || ''), ac = String(f.actionTaken || f.action || '');
-        if (st === 'مغلق' || st === 'closed' || nt.includes('تم تلافي') || ac.includes('تم تلافي')) clCnt++;
-      });
-    }
-    let openCnt = cnt - clCnt;
-    let badge = '';
-    if (cnt === 0) badge = `<span style="background:#28a745; color:white; padding:3px 10px; border-radius:12px; font-weight:bold; font-size:11px;">سليم 100%</span>`;
-    else {
-      let redB = openCnt > 0 ? `<span style="background:#dc3545; color:white; padding:3px 8px; border-radius:12px; font-weight:bold; font-size:11px; white-space:nowrap;">${openCnt} مخالفة مفتوحة</span>` : '';
-      let grnB = clCnt > 0 ? `<span style="background:#28a745; color:white; padding:3px 8px; border-radius:12px; font-weight:bold; font-size:11px; white-space:nowrap;"><i class="fa-solid fa-check"></i> ${clCnt} تم الإغلاق</span>` : '';
-      badge = `<div style="display:flex; justify-content:center; align-items:center; gap:5px; flex-wrap:nowrap;">${redB}${grnB}</div>`;
-    }
-    tb.innerHTML += `<tr><td dir="ltr" style="font-weight:bold;"><span style="background:#003366;color:#fff;padding:1px 6px;border-radius:4px;font-size:10px;margin-right:4px;">#${idx + 1}</span> ${rep.date}</td><td dir="ltr">${rep.time || '-'}</td><td>${rep.shift || '-'}</td><td>${rep.inspector || '-'}</td><td>${badge}</td><td style="white-space: nowrap;"><button type="button" onclick="previewDailyReport(${idx})" style="background:#003366; color:white; border:none; padding:5px 8px; border-radius:4px; cursor:pointer; margin-left:3px;" title="عرض وطباعة النموذج"><i class="fa-solid fa-eye"></i> النموذج</button><button type="button" onclick="loadDailyInspectionToForm(${idx})" style="background:#ffc107; color:#000; border:none; padding:5px 8px; border-radius:4px; cursor:pointer; font-weight:bold; margin-left:3px;" title="تعديل هذا الفحص"><i class="fa-solid fa-pen"></i> تعديل</button><button type="button" onclick="deleteDailyInspectionRecord(${idx})" style="background:#dc3545; color:white; border:none; padding:5px 8px; border-radius:4px; cursor:pointer; font-weight:bold; margin-left:3px;" title="إلغاء وحذف هذه الجولة"><i class="fa-solid fa-trash"></i> إلغاء</button><button type="button" onclick="copyDailyInspection(${idx})" style="background:#17a2b8; color:white; border:none; padding:5px 8px; border-radius:4px; cursor:pointer; margin-left:3px;" title="نسخ ملاحظات هذا اليوم إلى فحص جديد اليوم"><i class="fa-solid fa-copy"></i> نسخ لليوم</button></td></tr>`;
-  }
-}
-
-function previewDailyReport(idx) { if (!globalDailyInspections || !globalDailyInspections[idx]) return; generateIsoDailyReport(globalDailyInspections[idx]); }
-function deleteDailyInspectionRecord(idx) {
-  if (!globalDailyInspections || !globalDailyInspections[idx]) return;
-  let rep = globalDailyInspections[idx];
-  if (!confirm(`⚠️ هل أنت متأكد من إلغاء وحذف جولة يوم (${rep.date} - وردية ${rep.shift}) نهائياً؟`)) return;
-  let repId = rep.id;
-  globalDailyInspections.splice(idx, 1);
-  renderSavedDaily();
-  if (typeof updateDailyNavCounter === 'function') updateDailyNavCounter();
-  safePost({ action: "updateDailyInspection", reportData: { id: repId, findings: [] } });
-}
-
-function copyDailyInspection(idx) {
-  let rep = globalDailyInspections[idx];
-  if (!rep) return;
-  if (!confirm(`هل تريد نسخ ملاحظات جولة يوم (${rep.date}) إلى جولة فحص جديدة بتاريخ اليوم؟`)) return;
-  clearDailyFormForNew();
-  switchDailyTab('entry');
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  const localISOTime = (new Date(now - offset)).toISOString().slice(0, -1);
-  if (document.getElementById('dailyDate')) document.getElementById('dailyDate').value = localISOTime.split('T')[0];
-  if (document.getElementById('dailyTime')) document.getElementById('dailyTime').value = localISOTime.split('T')[1].substring(0, 5);
-  const dS = document.getElementById('dailyShift'), dI = document.getElementById('dailyInspector');
-  if (dS) dS.value = rep.shift || 'صباحي';
-  if (dI) dI.value = rep.inspector || '';
-  let count = 0;
-  if (rep.findings && rep.findings.length > 0) {
-    document.querySelectorAll('#checklist-container input[type="checkbox"]').forEach((chk, chkIdx) => {
-      let parts = chk.value.split('|'), cat = parts[0].trim(), itm = parts[1].trim();
-      let found = rep.findings.find(x => (x.category || '').trim() === cat && (x.item || '').trim() === itm);
-      let isClosed = found && (found.status === 'مغلق' || found.status === 'Closed' || String(found.note || '').includes('تم تلافي'));
-      if (found && !isClosed) {
-        chk.checked = true;
-        let inDiv = document.getElementById(`inputs_${chkIdx}`);
-        if (inDiv) inDiv.style.display = 'flex';
-        if (document.getElementById(`note_${chkIdx}`)) document.getElementById(`note_${chkIdx}`).value = found.note || "";
-        if (document.getElementById(`loc_${chkIdx}`)) document.getElementById(`loc_${chkIdx}`).value = found.location || "";
-        if (document.getElementById(`resp_${chkIdx}`)) document.getElementById(`resp_${chkIdx}`).value = found.responsible || "";
-        count++;
-      }
-    });
-  }
-  isDailyEditMode = false; currentDailyEditId = null;
-  alert(`✅ تم نسخ (${count}) مخالفة مفتوحة بنجاح وتجاهل المخالفات المتلافية.`);
-}
-
-function generateIsoDailyReport(specificRep) {
-  let rep = specificRep, targetD = '', targetS = 'صباحي';
-  let todayStr = new Date().toISOString().split('T')[0];
-  if (!rep) {
-    targetD = document.getElementById('isoReportDate')?.value || '';
-    targetS = document.getElementById('isoReportShift')?.value || 'صباحي';
-    if (!targetD) { targetD = todayStr; if (document.getElementById('isoReportDate')) document.getElementById('isoReportDate').value = targetD; }
-    if (typeof globalDailyInspections !== 'undefined' && globalDailyInspections.length > 0) {
-      rep = globalDailyInspections.find(r => r && r.date === targetD && r.shift === targetS) || globalDailyInspections.find(r => r && r.date === targetD);
-    }
-    if (!rep) { rep = { date: targetD, shift: targetS, inspector: document.getElementById('dailyInspector')?.value || '', findings: [] }; }
-  }
-  if (!rep) return;
-  let container = document.getElementById('printable-daily-report') || document.getElementById('printable-checklist-report') || document.querySelector('.iso-report-container');
-  if (container) container.style.display = 'block';
-  let dParts = (rep.date || targetD || todayStr).split('-');
-  let dispDate = dParts.length === 3 ? `${dParts[0]} / ${dParts[1]} / ${dParts[2]}` : rep.date;
-  let isMorn = (String(rep.shift || targetS || '').trim() === 'صباحي');
-  let dateSpan = document.getElementById('iso-date-val');
-  if (dateSpan) dateSpan.innerText = dispDate;
-  let sAm = document.getElementById('iso-shift-am'), sPm = document.getElementById('iso-shift-pm');
-  if (sAm && sPm) { sAm.innerHTML = isMorn ? '✔' : ''; sPm.innerHTML = !isMorn ? '✔' : ''; }
-  let targetArea = container || document;
-  targetArea.querySelectorAll('*').forEach(el => {
-    if (el.children.length <= 1 && el.id !== 'iso-date-val') {
-      let txt = (el.innerText || '').trim();
-      if (txt.includes('التاريخ') || txt.includes('28 / 10 / 2026') || /28\s*[\/\-]\s*10\s*[\/\-]\s*2026/.test(txt)) {
-        if (!txt.includes('AS-') && !txt.includes('تلافي')) el.innerText = `التاريخ: ${dispDate}`;
-      }
-      if (txt.includes('توقيع القائم بالتفتيش:')) { el.innerHTML = `توقيع القائم بالتفتيش: <b style="color:#003366;">${rep.inspector || 'مدير سلامة المطارات/ سامي لوكاس'}</b>`; }
-    }
-  });
-
-  const isoColumns = [
-    { title: "المناطق المرصوفة", items: dailyChecklistDataISO.col1.items },
-    { title: "المناطق الغير مرصوفة", items: dailyChecklistDataISO.col1.items2 },
-    { title: "المساعدات الملاحية", items: dailyChecklistDataISO.col1.items3 },
-    { title: "التخطيط (Marking)", items: dailyChecklistDataISO.col2.items },
-    { title: "اللافتات الإرشادية", items: dailyChecklistDataISO.col2.items2 },
-    { title: "الإنارة", items: dailyChecklistDataISO.col2.items3 },
-    { title: "عملية تموين الوقود", items: dailyChecklistDataISO.col3.items },
-    { title: "أخطار الحياة البرية", items: dailyChecklistDataISO.col3.items2 },
-    { title: "التحركات الأرضية ووقوف وإيواء الطائرات ومناولة الحقائب", items: dailyChecklistDataISO.col4.items },
-    { title: "الإنقاذ والإطفاء", items: dailyChecklistDataISO.col4.items2 }
-  ];
-
-  let matrixBox = document.getElementById('iso-matrix-container');
-  if (matrixBox) {
-    matrixBox.style.display = 'block'; matrixBox.style.border = 'none'; matrixBox.style.marginBottom = '8px';
-    let tblHtml = '<div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table style="width:100%; min-width:750px; border-collapse:collapse; border:1.5px solid #000; font-size:7.5px; direction:rtl; text-align:right;"><thead><tr style="background:#f2f2f2;">';
-    isoColumns.forEach(col => { tblHtml += `<th style="border:1px solid #000; padding:4px 2px; text-align:center; font-size:8px; font-weight:bold; vertical-align:middle; width:10%;">${col.title}</th>`; });
-    tblHtml += '</tr></thead><tbody><tr>';
-    isoColumns.forEach(col => {
-      tblHtml += '<td style="border:1px solid #000; vertical-align:top; padding:2px;">';
-      col.items.forEach(itm => {
-        let isFinding = rep.findings && rep.findings.some(f => {
-          let fCat = (f.category || '').trim();
-          let fItm = (f.item || f.Finding_Item || '').trim();
-          return fCat === col.title.trim() && fItm === itm.trim();
-        });
-        let bg = isFinding ? 'background:#ffebee;' : '';
-        let colStyle = isFinding ? 'color:#dc3545; font-weight:bold;' : 'color:#000;';
-        let markIcon = isFinding ? '<span style="font-size:8.5px; margin-right:2px; display:inline-block; width:10px; height:10px; border:1px solid #dc3545; text-align:center; line-height:9px; background:#fff; color:#dc3545; font-weight:900;">✖</span>' : '<span style="font-size:8px; margin-right:2px; display:inline-block; width:10px; height:10px; border:1px solid #000; text-align:center; line-height:9px; background:#fff; color:#000;">✔</span>';
-        tblHtml += `<div style="display:flex; justify-content:space-between; align-items:center; padding:1.5px 2px; border-bottom:1px solid #eee; font-size:7.5px; line-height:1.2; ${bg}"><span style="${colStyle}">${itm}</span>${markIcon}</div>`;
-      });
-      tblHtml += '</td>';
-    });
-    tblHtml += '</tr></tbody></table></div>';
-    matrixBox.innerHTML = tblHtml;
-  }
-
-  let tb = document.getElementById('iso-findings-tbody');
-  if (tb) {
-    tb.innerHTML = '';
-    if (!rep.findings || rep.findings.length === 0) {
-      tb.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:12px;font-weight:bold;color:#28a745;font-size:11px;">سليم 100% ولا توجد ملاحظات عدم مطابقة</td></tr>';
-    } else {
-      let seq = 1;
-      rep.findings.forEach(f => {
-        let fn = f.note || '', nT = fn, aT = 'لم يحدد', tD = '';
-        try { let m = fn.match(/الملاحظة: (.*?) - الإجراء: (.*?) - تاريخ التلافي: (.*)/); if (m) { nT = m[1]; aT = m[2]; tD = (m[3] !== 'غير محدد') ? m[3] : ''; } } catch (e) {}
-        let stStr = String(f.status || f.Status || '').trim().toLowerCase();
-        let isCl = (stStr === 'مغلق' || stStr === 'closed' || fn.includes('تم تلافي') || aT.includes('تم تلافي'));
-        let stBadge = isCl ? '<span style="color:#28a745;font-weight:900;font-size:11px;background:#e8f5e9;padding:2px 6px;border-radius:4px;border:1px solid #28a745;">مغلق</span>' : '<span style="color:#dc3545;font-weight:900;font-size:11px;background:#ffebee;padding:2px 6px;border-radius:4px;border:1px solid #dc3545;">مفتوح</span>';
-        let clMatch = aT.match(/\[تم تلافي الملحوظة بتاريخ (.*?)\]/) || fn.match(/\[تم تلافي الملحوظة بتاريخ (.*?)\]/);
-        let rawClDate = clMatch ? clMatch[1] : (tD && tD !== '' ? tD : rep.date);
-        let clNoteHtml = isCl ? `<div style="color:#155724;background:#d4edda;border:1px solid #c3e6cb;font-weight:bold;font-size:9px;margin-top:4px;padding:2px 6px;border-radius:4px;display:inline-block;"><i class="fa-solid fa-check-double"></i> تم تلافي الملحوظة بتاريخ ${rawClDate}</div>` : '';
-        let cleanAct = aT.replace(/\[تم تلافي الملحوظة بتاريخ.*?\]/g, '').trim();
-        let actText = (cleanAct !== 'لم يحدد' && cleanAct !== '') ? `<br><span style="color:#555;font-size:8.5px;">${cleanAct}</span>` : '';
-        tb.innerHTML += `<tr><td style="text-align:center;width:5%;padding:6px;border:1px solid #000;font-weight:bold;">${seq++}</td><td style="text-align:center;width:15%;padding:6px;border:1px solid #000;font-weight:bold;">${f.location || '-'}</td><td style="text-align:right;width:45%;padding:6px;border:1px solid #000;line-height:1.4;"><span style="color:#dc3545;font-weight:bold;font-size:10px;">${f.category} - ${f.item}</span><br><span style="color:#333;font-size:9.5px;">(${nT})</span>${clNoteHtml ? '<br>' + clNoteHtml : ''}</td><td style="text-align:center;width:15%;padding:6px;border:1px solid #000;">${f.responsible || '-'}</td><td style="text-align:center;width:20%;padding:6px;border:1px solid #000;">${stBadge}${actText}</td></tr>`;
-      });
-    }
-  }
-}
-
-function exportDailyPNG() {
-  const btn = event?.target?.closest('button');
-  let origHtml = btn ? btn.innerHTML : '';
-  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> استخراج...'; }
-  let target = document.getElementById('printable-daily-report') || document.getElementById('as-f-01-01-container');
-  if (!target || target.style.display === 'none') { if (btn) { btn.disabled = false; btn.innerHTML = origHtml; } return alert("يرجى الضغط على زر (عرض النموذج) أولاً!"); }
-  let dt = (document.getElementById('isoReportDate')?.value || new Date().toISOString().split('T')[0]);
-  const doCapture = async () => {
-    try {
-      const cvs = await window.rmfWithDesktopWidth(target, () => html2canvas(target, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false }), '860px');
-      await window.rmfExportCanvas(cvs, `Daily_Inspection_AS_F_01_01_${dt}.png`, `نموذج الفحص اليومي (${dt})`);
-    } catch (err) {
-      alert("خطأ أثناء إنشاء الصورة!");
-    } finally {
-      if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
-    }
-  };
-  if (typeof html2canvas === 'undefined') { let s = document.createElement('script'); s.src = "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"; s.onload = doCapture; document.head.appendChild(s); } else { doCapture(); }
-}
-
-// =============================================================================
-// 9. قسم سجل الحوادث والوقائع (Incidents & Accidents Module)
-// =============================================================================
-function parseRecordDateTime(dateVal, timeVal) {
-  let dStr = dateVal ? String(dateVal).trim() : '';
-  if (dStr.includes('T')) {
-    let dtIso = new Date(dStr);
-    if (!isNaN(dtIso.getTime())) {
-      dStr = dtIso.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-    } else {
-      dStr = dStr.split('T')[0];
-    }
-  }
-  let mDmy = dStr.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
-  if (mDmy) {
-    dStr = `${mDmy[3]}-${String(mDmy[2]).padStart(2, '0')}-${String(mDmy[1]).padStart(2, '0')}`;
-  }
-  let mYmd = dStr.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
-  if (mYmd) {
-    dStr = `${mYmd[1]}-${String(mYmd[2]).padStart(2, '0')}-${String(mYmd[3]).padStart(2, '0')}`;
-  }
-  if (!dStr) return 0;
-  let tStr = timeVal ? String(timeVal).trim() : '00:00';
-  if (tStr.includes('T')) {
-    let dt = new Date(tStr);
-    if (!isNaN(dt.getTime())) tStr = dt.toISOString().substring(11, 16);
-  }
-  if (!/^\d{1,2}:\d{2}/.test(tStr)) tStr = '00:00';
-  else if (tStr.indexOf(':') === 1) tStr = '0' + tStr;
-  let ts = Date.parse(`${dStr}T${tStr.substring(0, 5)}:00`);
-  if (isNaN(ts)) ts = Date.parse(dStr);
-  return isNaN(ts) ? 0 : ts;
-}
-
-function sortSurveysByDate() {
-  if (!Array.isArray(globalSurveys)) return;
-  globalSurveys.sort((a, b) => parseRecordDateTime(a.Date, a.Time) - parseRecordDateTime(b.Date, b.Time));
-}
-
-function sortDailyInspectionsByDate() {
-  if (!Array.isArray(globalDailyInspections)) return;
-  globalDailyInspections.sort((a, b) => parseRecordDateTime(a.date, a.time) - parseRecordDateTime(b.date, b.time));
-}
-
-function sortCdDailyByDate() {
-  if (!Array.isArray(globalCivilDefenseDaily)) return;
-  globalCivilDefenseDaily.sort((a, b) => parseRecordDateTime(a.date, a.time) - parseRecordDateTime(b.date, b.time));
-}
-
-function sortIncidentsByDate() {
-  if (!globalIncidents) return;
-  globalIncidents.sort((a, b) => parseRecordDateTime(a.Date || a.date, a.Time || a.time) - parseRecordDateTime(b.Date || b.date, b.Time || b.time));
-  window.globalIncidents = globalIncidents;
-}
-
-function loadIncidentById(incId) {
-  const list = globalIncidents || [];
-  const realIdx = list.findIndex(x => String(x.ID || x.id) === String(incId));
-  if (realIdx >= 0) loadIncidentToForm(realIdx);
-}
-
-function updateIncidentNavCounter() {
-  const el = document.getElementById('nav-incident-counter');
-  const len = (globalIncidents && globalIncidents.length) ? globalIncidents.length : 0;
-  if (el) el.innerText = len > 0 ? (currentIncidentIndex >= 0 ? `${currentIncidentIndex + 1} / ${len}` : `0 / ${len}`) : `0 / 0`;
-}
-
-function switchIncidentTab(t) {
-  document.querySelectorAll('#incident-section .tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('#incident-section .tab-content').forEach(c => c.classList.remove('active'));
-  document.getElementById('btn-inc-' + t)?.classList.add('active');
-  document.getElementById('tab-inc-' + t)?.classList.add('active');
-  if (t === 'monthly') renderSavedIncidents();
-}
-
-function navIncidents(dir) {
-  const list = globalIncidents || [];
-  if (!list || list.length === 0) return alert("لا توجد وقائع مسجلة بعد.");
-  if (dir === 'first') currentIncidentIndex = 0;
-  else if (dir === 'last') currentIncidentIndex = list.length - 1;
-  else if (dir === 'next') {
-    if (currentIncidentIndex === -1) currentIncidentIndex = list.length - 1;
-    else if (currentIncidentIndex < list.length - 1) currentIncidentIndex++;
-  } else if (dir === 'prev') {
-    if (currentIncidentIndex === -1) currentIncidentIndex = list.length - 1;
-    else if (currentIncidentIndex > 0) currentIncidentIndex--;
-  }
-  if (currentIncidentIndex >= 0 && currentIncidentIndex < list.length) { loadIncidentToForm(currentIncidentIndex); switchIncidentTab('entry'); }
-}
-
-function loadIncidentToForm(idx) {
-  if (idx < 0 || !globalIncidents || idx >= globalIncidents.length) return;
-  currentIncidentIndex = idx;
-  let inc = globalIncidents[idx];
-  currentIncidentEditId = inc.ID || inc.id;
-
-  const s = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
-  s('incId', inc.ID || inc.id);
-  s('incDate', (inc.Date || inc.date || '').toString().split('T')[0]);
-  s('incTime', inc.Time || inc.time);
-  s('incLocation', inc.Location || inc.location);
-  s('incPersonnel', inc.Personnel_Involved || inc.personnel);
-  s('incPosition', inc.Position || inc.position);
-  s('incInjuryType', inc.Injury_Type || inc.injuryType);
-  s('incAcType', inc.TYPE || inc.type);
-  s('incFlightNo', inc.Flight_No || inc.flightNo);
-  s('incReg', inc.REG || inc.reg);
-  s('incCar', inc.CAR || inc.car);
-  s('incEquipmentNo', inc.Equipment_No || inc.equipmentNo);
-  s('incDriver', inc.Driver_Name || inc.driver);
-  s('incEqOwner', inc.Equipment_Owned || inc.eqOwner);
-  s('incStatus', inc.Status || inc.status);
-  s('incPreparedBy', inc.Prepared_By || inc.preparedBy);
-  s('incChar', inc.Characterization || inc.charaterization);
-  s('incCauses', inc.Occurrence_Causes || inc.causes);
-  s('incRiskSev', inc.Risk_Severity || inc.riskSeverity);
-  s('incRiskProb', inc.Risk_Probability || inc.riskProb);
-
-  const attUrl = inc.Attachment_URL || inc.attachment_URL || '';
-  s('incAttach', attUrl);
-  s('incDesc', inc.Description || inc.description);
-  s('incHazardDesc', inc.Hazard_Description || inc.hazardDesc);
-  s('incCausesDetails', inc.Causes_Details || inc.causesDetails);
-  s('incAction', inc.Action_Taken || inc.actionTaken);
-  s('incRecommendation', inc.Recommendation || inc.recommendation);
-
-  const prevEl = document.getElementById('incAttachmentPreview');
-  if (prevEl) {
-    if (attUrl && attUrl.length > 5) prevEl.innerHTML = `<a href="${attUrl}" target="_blank" style="color:#003366;font-weight:bold;text-decoration:underline;"><i class="fa-solid fa-eye"></i> معاينة المرفق الحالي 👁️</a>`;
-    else prevEl.innerHTML = `<span style="color:#888;">لا يوجد مرفق محفوظ لهذه الواقعة</span>`;
-  }
-  const btn = document.getElementById('submitIncBtn');
-  if (btn) { btn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> تحديث الواقعة'; btn.style.backgroundColor = '#17a2b8'; }
-  updateIncidentNavCounter();
-}
-
-function clearIncidentForm() {
-  currentIncidentIndex = -1; currentIncidentEditId = null;
-  const f = document.getElementById('incidentForm'); if (f) f.reset();
-  const idF = document.getElementById('incId'); if (idF) idF.value = '';
-  const dtF = document.getElementById('incDate'); if (dtF) dtF.value = new Date().toISOString().split('T')[0];
-  const prevEl = document.getElementById('incAttachmentPreview'); if (prevEl) prevEl.innerHTML = '';
-  const b = document.getElementById('submitIncBtn');
-  if (b) { b.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> حفظ الواقعة وتحديث السجل'; b.style.backgroundColor = '#dc3545'; }
-  updateIncidentNavCounter();
-  switchIncidentTab('entry');
-}
-
-function handleIncidentFileSelect(input) {
-  const prevEl = document.getElementById('incAttachmentPreview');
-  if (!prevEl) return;
-  if (input.files && input.files[0]) prevEl.innerHTML = `<span style="color:#e67e22;font-weight:bold;"><i class="fa-solid fa-file-arrow-up"></i> تم اختيار ملف: ${input.files[0].name} (سيتم رفعه عند الحفظ)</span>`;
-}
-
-function processFileForUpload(file) {
-  return new Promise(res => {
-    if (!file.type.startsWith('image/')) {
-      const r = new FileReader();
-      r.onload = () => res({ data: r.result, name: file.name, type: file.type });
-      r.onerror = () => res(null);
-      r.readAsDataURL(file);
-      return;
-    }
-    const r = new FileReader();
-    r.onload = e => {
-      const img = new Image();
-      img.onload = () => {
-        const maxD = 1600; let w = img.width, h = img.height;
-        if (w > maxD || h > maxD) { if (w > h) { h = Math.round(h * maxD / w); w = maxD; } else { w = Math.round(w * maxD / h); h = maxD; } }
-        const cvs = document.createElement('canvas'); cvs.width = w; cvs.height = h;
-        const ctx = cvs.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
-        res({ data: cvs.toDataURL('image/jpeg', 0.85), name: file.name.replace(/\.[^/.]+$/, "") + ".jpg", type: "image/jpeg" });
-      };
-      img.onerror = () => res({ data: e.target.result, name: file.name, type: file.type });
-      img.src = e.target.result;
-    };
-    r.readAsDataURL(file);
-  });
-}
-
-async function saveIncident(e) {
-  if (e) { e.preventDefault(); e.stopPropagation(); }
-  const btn = document.getElementById('submitIncBtn') || event?.target?.closest('button');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري حفظ الواقعة والمرفقات...'; }
-
-  const g = (id) => document.getElementById(id)?.value?.trim() || '';
-  const date = g('incDate') || new Date().toISOString().split('T')[0];
-  const desc = g('incDesc') || '-';
-  const incId = currentIncidentEditId || g('incId') || ("INC-" + Date.now());
-
-  let fileData = null, fileName = '', mimeType = '';
-  const fileInp = document.getElementById('incFileInp');
-  if (fileInp && fileInp.files && fileInp.files[0]) {
-    const upObj = await processFileForUpload(fileInp.files[0]);
-    if (upObj) { fileData = upObj.data; fileName = upObj.name; mimeType = upObj.type; }
-  }
-
-  const finalAttachment = fileData || g('incAttach') || '';
-  const incObj = {
-    id: incId, date: date, time: g('incTime') || '', location: g('incLocation') || 'Apron',
-    personnel: g('incPersonnel') || 'Nil', equipmentNo: g('incEquipmentNo') || 'Nil',
-    driver: g('incDriver') || 'Nil', eqOwner: g('incEqOwner') || 'EMAAS handling company',
-    status: g('incStatus') || 'In service', causes: g('incCauses') || 'Human Causes',
-    charaterization: g('incChar') || 'Equipment Accident', riskSeverity: g('incRiskSev') || 'Minor',
-    riskProb: g('incRiskProb') || 'Remote', checkboxes: '', car: g('incCar') || '-',
-    flightNo: g('incFlightNo') || '-', reg: g('incReg') || '-', orgVia: '-', viaDst: '-',
-    preparedBy: g('incPreparedBy') || 'إدارة سلامة المطارات', hazardDesc: g('incHazardDesc') || '-',
-    description: desc, actionTaken: g('incAction') || '-', recommendation: g('incRecommendation') || '-',
-    attachment_URL: finalAttachment, position: g('incPosition') || 'Nil', injuryType: g('incInjuryType') || 'Nil',
-    causesDetails: g('incCausesDetails') || '-', type: g('incAcType') || '-'
-  };
-
-  try {
-    await fetch(API_URL, {
-      method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: currentIncidentEditId ? "updateIncident" : "submitIncident", performedBy: getCurrentActorName(), incidentData: incObj, fileData: fileData, fileName: fileName, mimeType: mimeType })
-    });
-    if (!globalIncidents) globalIncidents = [];
-    let exIdx = globalIncidents.findIndex(x => (x.ID || x.id) === incId);
-    let mapped = {
-      ID: incObj.id, Date: incObj.date, Time: incObj.time, Location: incObj.location,
-      Personnel_Involved: incObj.personnel, Equipment_No: incObj.equipmentNo,
-      Driver_Name: incObj.driver, Equipment_Owned: incObj.eqOwner, Status: incObj.status,
-      Occurrence_Causes: incObj.causes, Characterization: incObj.charaterization,
-      Risk_Severity: incObj.riskSeverity, Risk_Probability: incObj.riskProb,
-      CAR: incObj.car, Flight_No: incObj.flightNo, REG: incObj.reg,
-      Prepared_By: incObj.preparedBy, Hazard_Description: incObj.hazardDesc,
-      Description: incObj.description, Action_Taken: incObj.actionTaken,
-      Recommendation: incObj.recommendation, Attachment_URL: finalAttachment,
-      Position: incObj.position, Injury_Type: incObj.injuryType, Causes_Details: incObj.causesDetails,
-      TYPE: incObj.type
-    };
-    if (exIdx > -1) globalIncidents[exIdx] = mapped; else globalIncidents.unshift(mapped);
-    window.globalIncidents = globalIncidents;
-    try { localStorage.setItem('rmf_incidents', JSON.stringify(globalIncidents)); } catch (e) {}
-    sortIncidentsByDate();
-    alert('✅ تم حفظ الواقعة وتحديث السجل وقاعدة البيانات بنجاح!');
-    clearIncidentForm(); renderSavedIncidents(); switchIncidentTab('monthly');
-  } catch (err) { alert('❌ حدث خطأ أثناء الاتصال بالسيرفر لحفظ الواقعة.'); } finally { if (btn) btn.disabled = false; }
-}
-
-function renderSavedIncidents() {
-  const tb = document.getElementById('saved-inc-tbody');
-  sortIncidentsByDate();
-  let list = globalIncidents || [];
-  const fChar = document.getElementById('incFilterChar')?.value || 'ALL';
-  const fCau = document.getElementById('incFilterCauses')?.value || 'ALL';
-  const fSev = document.getElementById('incFilterSev')?.value || 'ALL';
-  const fProb = document.getElementById('incFilterProb')?.value || 'ALL';
-  const fCar = document.getElementById('incFilterCar')?.value || 'ALL';
-  const fReg = document.getElementById('incFilterReg')?.value || 'ALL';
-
-  list = list.filter(i => {
-    let cChar = fChar === 'ALL' || (i.Characterization || i.charaterization) === fChar;
-    let cCau = fCau === 'ALL' || (i.Occurrence_Causes || i.causes) === fCau;
-    let cSev = fSev === 'ALL' || (i.Risk_Severity || i.riskSeverity) === fSev;
-    let cProb = fProb === 'ALL' || (i.Risk_Probability || i.riskProb) === fProb;
-    let cCar = fCar === 'ALL' || (i.CAR || i.car) === fCar;
-    let cReg = fReg === 'ALL' || (i.REG || i.reg) === fReg;
-    return cChar && cCau && cSev && cProb && cCar && cReg;
-  });
-
-  updateIncidentNavCounter();
-  if (!tb) return;
-  tb.innerHTML = '';
-  if (!list || list.length === 0) { tb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:15px;color:#777;">لا توجد وقائع مطابقة للبحث</td></tr>'; return; }
-
-  for (let idx = list.length - 1; idx >= 0; idx--) {
-    const item = list[idx];
-    const id = item.ID || item.id || `INC-${idx}`;
-    const dt = (item.Date || item.date || '').toString().split('T')[0];
-    const loc = item.Location || item.location || '-';
-    const flt = item.Flight_No || item.flightNo || item.CAR || '';
-    const locFlt = flt ? `${loc} / ${flt}` : loc;
-    const char = item.Characterization || item.charaterization || '-';
-    const sev = item.Risk_Severity || item.riskSeverity || '-';
-    const loss = item.Prepared_By || item.preparedBy || item.Personnel_Involved || '-';
-    const sClr = sev === 'Catastrophic' || sev === 'Critical' ? '#dc3545' : (sev === 'Major' ? '#ffc107' : '#28a745');
-
-    tb.innerHTML += `<tr style="border-bottom:1px solid #ddd;text-align:center;">
-      <td style="padding:8px;" dir="ltr"><span style="background:#dc3545;color:#fff;padding:1px 6px;border-radius:4px;font-size:10px;margin-right:4px;">#${idx + 1}</span> ${dt}</td>
-      <td style="padding:8px;font-weight:bold;">${locFlt}</td>
-      <td style="padding:8px;">${char}</td>
-      <td style="padding:8px;"><span style="background:${sClr};color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">${sev}</span></td>
-      <td style="padding:8px;">${loss}</td>
-      <td style="padding:6px;display:flex;gap:4px;justify-content:center;align-items:center;">
-        <button type="button" onclick="loadIncidentById('${id}');switchIncidentTab('entry');" title="عرض وتعديل الواقعة" style="background:#17a2b8;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-pen-to-square"></i></button>
-        <button type="button" onclick="printIsoIncidentReport('${id}')" title="طباعة تقرير ISO" style="background:#003366;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-print"></i></button>
-        <button type="button" onclick="exportIsoIncidentImage('${id}')" title="تصدير كصورة PNG" style="background:#28a745;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-file-image"></i></button>
-        <button type="button" onclick="deleteIncident('${id}')" title="حذف الواقعة" style="background:#dc3545;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-trash"></i></button>
-      </td>
-    </tr>`;
-  }
-}
-
-async function deleteIncident(incId) {
-  if (!confirm("⚠️ هل أنت متأكد من حذف هذه الواقعة نهائياً من قاعدة البيانات؟")) return;
-  try {
-    await fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: "deleteIncident", performedBy: getCurrentActorName(), id: incId }) });
-    if (globalIncidents) {
-      globalIncidents = globalIncidents.filter(x => (x.ID || x.id) !== incId);
-      window.globalIncidents = globalIncidents;
-      try { localStorage.setItem('rmf_incidents', JSON.stringify(globalIncidents)); } catch (e) {}
-    }
-    alert("✅ تم حذف الواقعة بنجاح!");
-    renderSavedIncidents(); updateIncidentNavCounter();
-  } catch (e) { alert("❌ فشل الاتصال بالسيرفر لحذف الواقعة."); }
-}
-
-function generateIsoPagesHtml(inc) {
-  const dt = (inc.Date || inc.date || '').toString().split('T')[0];
-  const tm = inc.Time || inc.time || '';
-  const loc = inc.Location || inc.location || 'Apron';
-  const pInv = inc.Personnel_Involved || inc.personnel || 'Nil';
-  const pos = inc.Position || inc.position || 'Nil';
-  const injType = inc.Injury_Type || inc.injuryType || 'Nil';
-  const car = inc.CAR || inc.car || '-';
-  const flt = inc.Flight_No || inc.flightNo || '-';
-  const reg = inc.REG || inc.reg || '-';
-  const type = inc.TYPE || inc.type || '-';
-  const eqNo = inc.Equipment_No || inc.equipmentNo || 'Nil';
-  const eqOwn = inc.Equipment_Owned || inc.eqOwner || 'EMAAS handling company';
-  const desc = (inc.Description || inc.description || '-').replace(/\n/g, '<br>');
-  const haz = (inc.Hazard_Description || inc.hazardDesc || '-').replace(/\n/g, '<br>');
-  const causes = (inc.Causes_Details || inc.causesDetails || inc.Occurrence_Causes || '-').replace(/\n/g, '<br>');
-  const act = (inc.Action_Taken || inc.actionTaken || '-').replace(/\n/g, '<br>');
-  const rec = (inc.Recommendation || inc.recommendation || '-').replace(/\n/g, '<br>');
-  const charStr = inc.Characterization || inc.charaterization || '';
-  const causesStr = inc.Occurrence_Causes || inc.causes || '';
-  const attUrl = inc.Attachment_URL || inc.attachment_URL || '';
-  const prepBy = inc.Prepared_By || inc.preparedBy || 'إدارة سلامة المطارات';
-
-  const isEqAcc = charStr.includes('Equipment') ? '☑' : '☐';
-  const isLeak = charStr.includes('Leakage') ? '☑' : '☐';
-  const isPass = charStr.includes('Passenger') ? '☑' : '☐';
-  const isFire = charStr.includes('Fire') ? '☑' : '☐';
-  const isOthChar = (!isEqAcc.includes('☑') && !isLeak.includes('☑') && !isPass.includes('☑') && !isFire.includes('☑')) || charStr.includes('Other') ? '☑' : '☐';
-
-  const isHum = causesStr.includes('Human') ? '☑' : '☐';
-  const isNat = causesStr.includes('Natural') ? '☑' : '☐';
-  const isTech = causesStr.includes('Technical') ? '☑' : '☐';
-  const isLeg = causesStr.includes('Legal') ? '☑' : '☐';
-  const isOrg = causesStr.includes('Organizational') ? '☑' : '☐';
-
-  let attViewer = '';
-  if (attUrl && attUrl.length > 10) {
-    if (attUrl.includes('application/pdf') || attUrl.toLowerCase().endsWith('.pdf') || attUrl.includes('drive.google.com/file')) {
-      attViewer = `<div style="text-align:center;padding:25px;background:#f8f9fa;border:1px dashed #003366;border-radius:6px;"><i class="fa-solid fa-file-pdf" style="font-size:3.5rem;color:#dc3545;margin-bottom:10px;"></i><br><b style="font-size:12px;color:#003366;">مستند مرفق (PDF Document)</b><br><a href="${attUrl}" target="_blank" style="display:inline-block;margin-top:10px;background:#003366;color:#fff;padding:6px 16px;text-decoration:none;border-radius:4px;font-weight:bold;font-size:11px;">📄 استعراض المستند المرفق</a></div>`;
-    } else {
-      attViewer = `<div style="text-align:center;padding:5px;"><img src="${attUrl}" style="max-width:98%;max-height:480px;object-fit:contain;border:1px solid #ccc;border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,0.1);"></div>`;
-    }
-  } else { attViewer = `<div style="text-align:center;color:#888;padding:25px;font-size:11px;background:#fafafa;border:1px dashed #ccc;border-radius:6px;">لا توجد مرفقات مسجلة لهذه الواقعة</div>`; }
-
-  let p1 = `<div style="border:2px solid #000;padding:12px;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;direction:rtl;color:#000;background:#fff;margin-bottom:20px;"><div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:5px;font-weight:bold;font-size:12px;"><div>الإدارة العامة للمطابقة والسلامة</div><div style="text-align:center;"><span>Mandatory reporting system</span></div><div>مطار مرسى علم الدولي</div></div><div style="border:1.5px solid #000;text-align:center;margin:6px 0;padding:4px;background:#f5f5f5;"><h3 style="margin:2px 0;font-size:13px;">نموذج تقرير حادثة / واقعة</h3><h4 style="margin:2px 0;font-size:11px;">Accident / Incident Safety Report Form</h4></div><table style="width:100%;border-collapse:collapse;margin-bottom:6px;font-size:10px;" border="1" cellpadding="3"><tr><td style="width:13%;background:#f9f9f9;font-weight:bold;">التاريخ / Date</td><td style="width:20%;text-align:center;">${dt}</td><td style="width:13%;background:#f9f9f9;font-weight:bold;">الوقت / Time</td><td style="width:20%;text-align:center;">${tm}</td><td style="width:14%;background:#f9f9f9;font-weight:bold;">الموقع / Location</td><td style="width:20%;text-align:center;">${loc}</td></tr><tr><td style="background:#f9f9f9;font-weight:bold;">اسم المصاب / Name</td><td colspan="3">${pInv}</td><td style="background:#f9f9f9;font-weight:bold;">عدد الإصابات</td><td style="text-align:center;">Nil</td></tr><tr><td style="background:#f9f9f9;font-weight:bold;">الوظيفة / Position</td><td colspan="3">${pos}</td><td style="background:#f9f9f9;font-weight:bold;">نوع الإصابة</td><td style="text-align:center;">${injType}</td></tr><tr><td style="background:#f9f9f9;font-weight:bold;">طراز الطائرة</td><td colspan="3">${type}</td><td style="background:#f9f9f9;font-weight:bold;">رقم الرحلة / Flight</td><td style="text-align:center;">${flt} / ${reg}</td></tr><tr><td style="background:#f9f9f9;font-weight:bold;">الشركة / Agent</td><td colspan="3">${car} / ${eqOwn}</td><td style="background:#f9f9f9;font-weight:bold;">المعدة / Equipment</td><td style="text-align:center;">${eqNo}</td></tr></table><div style="display:flex;gap:6px;margin-bottom:6px;"><div style="flex:1;border:1px solid #000;padding:4px;font-size:9.5px;line-height:1.4;"><b>توصيف الحادث / Occurrence Characterization:</b><br>${isEqAcc} Equipment Accident<br>${isLeak} Leakage / Spill<br>${isPass} Passengers<br>${isFire} Fire Alarm<br>${isOthChar} Others</div><div style="flex:1;border:1px solid #000;padding:4px;font-size:9.5px;line-height:1.4;"><b>مسببات الحادث / Occurrence Causes:</b><br>${isHum} Human Causes<br>${isNat} Natural Causes<br>${isTech} Technical Causes<br>${isLeg} Legal Causes<br>${isOrg} Organizational Causes</div></div><div style="border:1px solid #000;margin-bottom:4px;"><div style="background:#f0f0f0;font-weight:bold;padding:2px 6px;border-bottom:1px solid #000;">الوصف / Description</div><div style="padding:4px 6px;min-height:35px;direction:ltr;text-align:left;">${desc}</div></div><div style="border:1px solid #000;margin-bottom:4px;"><div style="background:#f0f0f0;font-weight:bold;padding:2px 6px;border-bottom:1px solid #000;">المخاطر / Hazards</div><div style="padding:4px 6px;min-height:35px;direction:ltr;text-align:left;">${haz}</div></div><div style="border:1px solid #000;margin-bottom:4px;"><div style="background:#f0f0f0;font-weight:bold;padding:2px 6px;border-bottom:1px solid #000;">أوجه القصور / Causes</div><div style="padding:4px 6px;min-height:35px;direction:ltr;text-align:left;">${causes}</div></div><div style="border:1px solid #000;margin-bottom:4px;"><div style="background:#f0f0f0;font-weight:bold;padding:2px 6px;border-bottom:1px solid #000;">الإجراء المتخذ / Action Taken</div><div style="padding:4px 6px;min-height:35px;direction:ltr;text-align:left;">${act}</div></div><div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px;border-top:1px solid #000;padding-top:4px;"><div><b>AS -F-01-05</b></div><div style="text-align:center;color:#28a745;font-weight:bold;">🛡️ SAFETY FIRST</div><div>Page 1</div></div></div>`;
-
-  let p2 = `<div style="border:2px solid #000;padding:12px;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif;font-size:10px;direction:rtl;color:#000;background:#fff;"><div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:5px;font-weight:bold;font-size:12px;"><div>الإدارة العامة للمطابقة والسلامة</div><div style="text-align:center;"><span>Mandatory reporting system</span></div><div>مطار مرسى علم الدولي</div></div><div style="border:1.5px solid #000;margin:12px 0 10px 0;"><div style="background:#f0f0f0;font-weight:bold;padding:4px 8px;border-bottom:1.5px solid #000;font-size:11px;">التوصيات / Recommendation</div><div style="padding:8px;min-height:90px;direction:ltr;text-align:left;font-size:10px;line-height:1.4;">${rec}</div></div><div style="border:1.5px solid #000;padding:10px;margin-bottom:15px;background:#fff;"><div style="font-weight:bold;font-size:11px;border-bottom:1.5px solid #000;padding-bottom:4px;margin-bottom:10px;">المرفقات / Attached Documentations</div>${attViewer}</div><div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1.5px solid #000;padding-top:8px;"><div><b>AS -F-01-05</b><br><span style="font-size:8.5px;color:#555;">Page 2</span></div><div style="text-align:center;color:#28a745;font-weight:bold;font-size:11px;">🛡️ SAFETY FIRST</div><div style="text-align:left;direction:ltr;"><b>Prepared By</b><br>Airport Safety Manager<br><i style="font-family:cursive;font-size:14px;color:#003366;">${prepBy}</i></div></div></div>`;
-  return p1 + p2;
-}
-
-function printIsoIncidentReport(incId) {
-  const list = globalIncidents || [];
-  const inc = list.find(x => (x.ID || x.id) === incId) || list[0];
-  if (!inc) return alert("الواقعة غير موجودة!");
-  const w = window.open('', '_blank');
-  w.document.write(`<!DOCTYPE html><html dir="rtl"><head><title>Incident Report AS-F-01-05</title><style>@page{size:A4 portrait;margin:8mm;}body{margin:0;padding:10px;font-family:'Segoe UI',Arial,sans-serif;}</style></head><body>${generateIsoPagesHtml(inc)}</body></html>`);
-  w.document.close();
-  setTimeout(() => { w.print(); }, 600);
-}
-
-function exportIsoIncidentImage(incId) {
-  const list = globalIncidents || [];
-  const inc = list.find(x => (x.ID || x.id) === incId) || list[0];
-  if (!inc) return alert("الواقعة غير موجودة!");
-  const dt = (inc.Date || inc.date || '').toString().split('T')[0];
-  const tempDiv = document.createElement('div');
-  tempDiv.style.cssText = "position:absolute;left:-9999px;top:-9999px;width:820px;background:#fff;padding:15px;";
-  tempDiv.innerHTML = generateIsoPagesHtml(inc);
-  document.body.appendChild(tempDiv);
-  html2canvas(tempDiv, { scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false }).then(async cvs => {
-    document.body.removeChild(tempDiv);
-    await window.rmfExportCanvas(cvs, `Incident_Report_AS_F_01_05_${dt}_${incId}.png`, `تقرير واقعة (${dt})`);
-  }).catch(e => { document.body.removeChild(tempDiv); printIsoIncidentReport(incId); });
-}
-
-// =============================================================================
-// 10. قسم الأجسام الغريبة (FOD Module)
-// =============================================================================
-function switchFodTab(t) {
-  document.querySelectorAll('#fod-section .tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('#fod-section .tab-content').forEach(c => c.classList.remove('active'));
-  document.getElementById('btn-fod-' + t)?.classList.add('active');
-  document.getElementById('tab-fod-' + t)?.classList.add('active');
-}
-
-function generateFodInputRows() {
-  const m = document.getElementById('fodInputMonth').value;
-  if (!m) return alert("برجاء اختيار الشهر أولاً");
-  document.getElementById('fodForm').style.display = 'block';
-  const tb = document.getElementById('fod-input-tbody');
-  tb.innerHTML = '';
-  fodLocations.forEach((item, idx) => {
-    tb.innerHTML += `<tr><td><input type="date" id="fod_date_${idx}" required style="width:100%;"></td><td><b>${item.loc}</b></td><td>${item.area}</td><td><input type="number" step="0.001" id="fod_p_${idx}" required style="width:100%;"></td><td><input type="number" step="0.001" id="fod_m_${idx}" required style="width:100%;"></td></tr>`;
-  });
-}
-
-async function submitFOD(e) {
-  if (e) e.preventDefault();
-  const btn = document.getElementById('submitFodBtn');
-  const msg = document.getElementById('fodMsg');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري الإرسال...'; }
-  let arr = [], lArr = [];
-  fodLocations.forEach((item, idx) => {
-    let d = document.getElementById(`fod_date_${idx}`)?.value || new Date().toISOString().split('T')[0];
-    let p = parseFloat(document.getElementById(`fod_p_${idx}`)?.value) || 0;
-    let m = parseFloat(document.getElementById(`fod_m_${idx}`)?.value) || 0;
-    let nId = "FOD-" + Date.now() + "-" + idx;
-    arr.push({ id: nId, date: d, location: item.loc, area: item.area, plastic: p, metal: m });
-    lArr.push({ ID: nId, Date: d, Location: item.loc, Area: item.area, Plastic: p, Metal: m });
-  });
-
-  safePost({ action: "submitBulkFOD", fodDataArray: arr }, btn, msg, "تم الحفظ بنجاح!", () => {
-    globalFod = [...globalFod, ...lArr];
-    setTimeout(() => { document.getElementById('fodForm').style.display = 'none'; }, 1500);
-  });
-}
-
-function generateFodPrintReport() {
-  const m = document.getElementById('fodReportMonth').value;
-  if (!m) return alert("برجاء اختيار الشهر أولاً لعرض التقرير");
-  let flt = globalFod.filter(f => {
-    let rd = f.Date || f.date || '';
-    if (!rd) return false;
-    return (typeof rd === 'string' ? rd : new Date(rd).toISOString()).split('T')[0].startsWith(m);
-  });
-  const tb = document.getElementById('fod-print-tbody');
-  if (!tb) return;
-  tb.innerHTML = '';
-  let tp = 0, tm = 0;
-  fodLocations.forEach(loc => {
-    let rc = flt.find(f => (f.Location || f.location) === loc.loc);
-    let p = rc ? parseFloat(rc.Plastic || rc.plastic || 0) : 0;
-    let met = rc ? parseFloat(rc.Metal || rc.metal || 0) : 0;
-    tp += p; tm += met;
-    let dD = rc && (rc.Date || rc.date) ? String(rc.Date || rc.date).split('T')[0] : '---';
-    tb.innerHTML += `<tr><td style="border:1px solid #777;padding:12px;">${dD}</td><td style="border:1px solid #777;padding:12px;font-weight:bold;">${loc.loc}</td><td style="border:1px solid #777;padding:12px;">${loc.area}</td><td style="border:1px solid #777;padding:12px;">${p > 0 ? p.toFixed(3) + ' kg' : '---'}</td><td style="border:1px solid #777;padding:12px;">${met > 0 ? met.toFixed(3) + ' kg' : '---'}</td><td style="border:1px solid #777;padding:12px;">---</td></tr>`;
-  });
-  tb.innerHTML += `<tr style="background:#fafafa;font-weight:bold;"><td colspan="3" style="border:1px solid #777;padding:12px;">الإجمالي</td><td style="border:1px solid #777;padding:12px;">${tp.toFixed(3)} kg</td><td style="border:1px solid #777;padding:12px;">${tm.toFixed(3)} kg</td><td style="border:1px solid #777;padding:12px;color:#003366;">${(tp + tm).toFixed(3)} kg</td></tr>`;
-  document.getElementById('printable-fod-report').style.display = 'block';
-}
-
-function exportFodPDF() {
-  window.rmfExportElementToPdf(document.getElementById('printable-fod-report'), 'FOD_Report.pdf', { margin: 0.2, filename: 'FOD_Report.pdf', image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2 }, jsPDF: { orientation: 'landscape' }, pagebreak: { avoid: ['tr', 'table'] } }, 'تقرير الأجسام الغريبة FOD (PDF)');
-}
-
-// =============================================================================
-// 11. قسم التفتيش الربع سنوي (Quarterly Inspections Module)
-// =============================================================================
-function openQuarterlyCompany(cType) {
-  document.getElementById('quarterlyCompanyType').value = cType;
-  const titleEl = document.getElementById('quarterlyCompanyTitle');
-  if (titleEl) titleEl.innerText = cType === 'ground' ? 'تقارير التفتيش الربع سنوي - شركة الخدمات الأرضية' : 'تقارير التفتيش الربع سنوي - شركة تموين الوقود';
-  renderQuarterlyReports(cType);
-  const box = document.getElementById('quarterly-company-box');
-  if (box) { box.style.display = 'block'; box.scrollIntoView({ behavior: 'smooth' }); }
-}
-
-async function viewQuarterlyPdf(url, fileName) {
-  if (!url) return alert('رابط المستند غير صالح!');
-  if (url.startsWith('http')) { window.open(url, '_blank'); return; }
-  try {
-    let base64Parts = url.split(','); let base64Str = base64Parts.length > 1 ? base64Parts[1] : base64Parts[0];
-    let byteCharacters = atob(base64Str); let byteNumbers = new Uint8Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) byteNumbers[i] = byteCharacters.charCodeAt(i);
-    await window.rmfExportPdfBytes(byteNumbers, fileName || 'Quarterly_Inspection.pdf', fileName || 'تقرير التفتيش الربع سنوي');
-  } catch (e) { alert('تعذر فتح المستند.'); }
-}
-
-function renderQuarterlyReports(cType) {
-  const tb = document.getElementById('quarterly-reports-tbody');
-  if (!tb) return;
-  tb.innerHTML = '';
-  const list = globalQuarterlyDocs[cType] || [];
-  if (list.length === 0) { tb.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:12px;color:#777;">لا توجد تقارير PDF محفوظة لهذه الشركة بعد</td></tr>'; return; }
-  list.forEach((doc, idx) => {
-    tb.innerHTML += `<tr style="text-align:center;border-bottom:1px solid #eee;"><td style="padding:6px;" dir="ltr">${doc.date || '-'}</td><td style="padding:6px;font-weight:bold;color:#003366;">${doc.quarter || '-'}</td><td style="padding:6px;">${doc.inspector || '-'}</td><td style="padding:6px;"><button type="button" onclick="viewQuarterlyPdf(globalQuarterlyDocs['${cType}'][${idx}].url, '${doc.name || 'Report'}')" style="background:#dc3545;color:#fff;border:none;padding:5px 12px;border-radius:4px;font-weight:bold;font-size:10.5px;cursor:pointer;"><i class="fa-solid fa-file-pdf"></i> فتح PDF</button></td><td style="padding:6px;"><button type="button" onclick="deleteQuarterlyDoc('${cType}', ${idx})" style="background:#888;color:#fff;border:none;padding:3px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-trash"></i></button></td></tr>`;
-  });
-}
-
-async function uploadQuarterlyPdf() {
-  const cType = document.getElementById('quarterlyCompanyType').value;
-  const dateVal = document.getElementById('quarterlyDate').value;
-  const qVal = document.getElementById('quarterlyQuarter').value;
-  const inspVal = document.getElementById('quarterlyInspector').value;
-  const fileInp = document.getElementById('quarterlyPdfFile');
-  const btn = document.getElementById('uploadQuarterlyBtn');
-  const msg = document.getElementById('quarterlyUploadMsg');
-
-  if (!fileInp.files || !fileInp.files[0]) return alert("يرجى اختيار ملف PDF للتقرير!");
-  const file = fileInp.files[0];
-  btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري رفع التقرير وحفظه...';
-
-  const reader = new FileReader();
-  reader.onload = async e => {
-    const base64Data = e.target.result;
-    try {
-      await fetch(API_URL, {
-        method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: "uploadQuarterlyDoc", performedBy: getCurrentActorName(), companyType: cType, date: dateVal, quarter: qVal, inspector: inspVal, fileName: file.name, fileData: base64Data, mimeType: "application/pdf" })
-      });
-      const newDoc = { date: dateVal, quarter: qVal, inspector: inspVal, name: file.name, url: base64Data };
-      if (!globalQuarterlyDocs[cType]) globalQuarterlyDocs[cType] = [];
-      globalQuarterlyDocs[cType].unshift(newDoc);
-      try { localStorage.setItem('rmf_quarterly_docs', JSON.stringify(globalQuarterlyDocs)); } catch (err) {}
-      renderQuarterlyReports(cType); fileInp.value = ''; msg.innerText = "✅ تم حفظ التقرير بنجاح!"; msg.style.color = "#28a745"; setTimeout(() => msg.innerText = "", 3500);
-    } catch (err) { alert("❌ فشل رفع التقرير!"); } finally { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> رفع وحفظ تقرير التفتيش (PDF)'; }
-  };
-  reader.readAsDataURL(file);
-}
-
-function deleteQuarterlyDoc(cType, idx) {
-  if (!confirm("تأكيد حذف تقرير التفتيش هذا؟")) return;
-  globalQuarterlyDocs[cType].splice(idx, 1);
-  try { localStorage.setItem('rmf_quarterly_docs', JSON.stringify(globalQuarterlyDocs)); } catch (e) {}
-  renderQuarterlyReports(cType);
-}
-
-
-// =============================================================================
-// 12. قسم التقرير الشهري الشامل (مدمج بمؤشرات SPI التراكمية YTD والتوقيع الجديد)
-// =============================================================================
-function formatTrendDifference(dV, iHb, un = "") {
-  let n = parseFloat(dV);
-  let isFloat = un.includes("كجم") || un.toLowerCase().includes("kg");
-  if (isNaN(n) || Math.abs(n) < 0.0001) {
-    let zeroTxt = isFloat ? `0.000 ${un}`.trim() : `00 ${un}`.trim();
-    return `<span style="color:#0d6efd;font-weight:bold;direction:ltr;display:inline-flex;align-items:center;gap:5px;">${zeroTxt} <i class="fa-solid fa-arrow-right"></i></span>`;
-  }
-  let iP = n > 0;
-  let fV = isFloat ? Math.abs(n).toFixed(3) : String(Math.abs(Math.round(n))).padStart(2, '0');
-  let isGood = iHb ? iP : !iP;
-  let clr = isGood ? "#28a745" : "#dc3545";
-  let aI = iP ? "fa-arrow-up" : "fa-arrow-down";
-  return `<span style="color:${clr};font-weight:bold;direction:ltr;display:inline-flex;align-items:center;gap:5px;">${fV} ${un} <i class="fa-solid ${aI}"></i></span>`;
-}
-
-function getPreviousMonthStr(ms) {
-  if (!ms) return '';
-  let p = ms.split('-');
-  let y = parseInt(p[0]), m = parseInt(p[1]);
-  let d = new Date(y, m - 2, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
-async function ensureSpiYearData(year) {
-  const yStr = String(year || '2026');
-  if (window.globalSpiRecords && window.globalSpiRecords[yStr] && window.globalSpiRecords[yStr].movements) {
-    return window.globalSpiRecords[yStr];
-  }
-  try {
-    let ls = localStorage.getItem('spi_records_' + yStr);
-    if (ls) {
-      let pLs = JSON.parse(ls);
-      if (pLs && pLs.movements) {
-        window.globalSpiRecords = window.globalSpiRecords || {};
-        window.globalSpiRecords[yStr] = pLs;
-        return pLs;
-      }
-    }
-  } catch(e) {}
-  try {
-    if (typeof API_URL !== 'undefined') {
-      let res = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: "getSPIData", year: yStr })
-      });
-      let json = await res.json();
-      if (json.status === "success" && json.data) {
-        window.globalSpiRecords = window.globalSpiRecords || {};
-        window.globalSpiRecords[yStr] = json.data;
-        try { localStorage.setItem('spi_records_' + yStr, JSON.stringify(json.data)); } catch(e) {}
-        return json.data;
-      }
-    }
-  } catch(err) {}
-  return null;
-}
-
-function getMonthlyDetailedStats(ms) {
-  let p = (ms || '').split('-'), y = p[0] || '2026', m = p[1] || '1';
-  let mN = parseInt(m || '0').toString();
-  let mInt = parseInt(mN);
-  let s = { ms: ms, mov: 0, acc: 0, inc: 0, fT: 0, fO: 0, fC: 0, surv: [], fTot: 0, incList: [], fDept: {}, recRep: 0, clsRep: 0 };
-
-  let movFound = 0;
-  if (window.globalSpiRecords && window.globalSpiRecords[y] && window.globalSpiRecords[y].movements) {
-    movFound = Number(window.globalSpiRecords[y].movements[mInt]) || 0;
-  }
-  if (!movFound && y === '2026') {
-    const base2026 = { 1: 1333, 2: 1314, 3: 1620, 4: 1509, 5: 1534, 6: 1415, 7: 1571, 8: 1689, 9: 1662, 10: 1804, 11: 0, 12: 0 };
-    movFound = base2026[mInt] || 0;
-  }
-  s.mov = movFound;
-
-  let recFound = 0, clsFound = 0;
-  if (window.globalSpiRecords && window.globalSpiRecords[y] && window.globalSpiRecords[y].events) {
-    let evs = window.globalSpiRecords[y].events;
-    if (evs["Number of received safety reports"]) recFound = Number(evs["Number of received safety reports"][mInt]) || 0;
-    if (evs["Number of closed safety reports"]) clsFound = Number(evs["Number of closed safety reports"][mInt]) || 0;
-  }
-  if (!recFound && !clsFound && y === '2026') {
-    const baseRep2026 = { 1: 1, 2: 2, 3: 2, 4: 2, 5: 2, 6: 1, 7: 5, 8: 2, 9: 5, 10: 1, 11: 0, 12: 0 };
-    recFound = baseRep2026[mInt] || 0;
-    clsFound = baseRep2026[mInt] || 0;
-  }
-  s.recRep = recFound;
-  s.clsRep = clsFound;
-
-  if (globalIncidents) {
-    globalIncidents.forEach(i => {
-      let idt = i.Date ? String(i.Date).split('T')[0] : '';
-      if (idt.startsWith(ms)) {
-        if (i.Risk_Severity === 'Catastrophic') s.acc++;
-        else s.inc++;
-        s.incList.push(i);
-      }
-    });
-  }
-
-  if (globalDailyInspections) {
-    globalDailyInspections.forEach(d => {
-      let ddt = d.date ? String(d.date).split('T')[0] : '';
-      if (ddt.startsWith(ms) && d.findings) {
-        d.findings.forEach(f => {
-          s.fT++;
-          let isCl = (String(f.status || f.Status || '').trim() === 'مغلق' || String(f.status || f.Status || '').trim().toLowerCase() === 'closed' || String(f.note || '').includes('تم تلافي') || String(f.actionTaken || f.action || '').includes('تم تلافي'));
-          if (isCl) s.fC++;
-          else s.fO++;
-          let resp = f.responsible || f.Responsible || 'أخرى';
-          s.fDept[resp] = (s.fDept[resp] || 0) + 1;
-        });
-      }
-    });
-  }
-
-  if (globalSurveys) {
-    globalSurveys.forEach(sv => {
-      let sdt = sv.Date ? String(sv.Date).split('T')[0] : '';
-      if (sdt.startsWith(ms)) s.surv.push(sv);
-    });
-  }
-
-  if (globalFod) {
-    globalFod.forEach(f => {
-      let rd = f.Date || f.date || '';
-      let fdt = (typeof rd === 'string' ? rd : new Date(rd).toISOString()).split('T')[0];
-      if (fdt.startsWith(ms)) {
-        s.fTot += (parseFloat(f.Plastic || f.plastic || 0) + parseFloat(f.Metal || f.metal || 0));
-      }
-    });
-  }
-
-  return s;
-}
-
-async function generateFullMonthlyReport() {
-  const cm = document.getElementById('mainReportMonth')?.value;
-  if (!cm) return alert("اختر الشهر أولاً لإصدار التقرير!");
-  
-  const btn = (typeof event !== 'undefined' && event) ? event.target?.closest('button') : null;
-  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري استدعاء البيانات...'; }
-
-  const prepBy = document.getElementById('mainReportPreparedBy')?.value?.trim() || 'سامي لوكاس';
-  const pm = getPreviousMonthStr(cm);
-  const curYear = cm.split('-')[0];
-  const prevYear = pm.split('-')[0];
-  const mInt = parseInt(cm.split('-')[1]);
-
-  await ensureSpiYearData(curYear);
-  if (prevYear !== curYear) await ensureSpiYearData(prevYear);
-
-  if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-sync"></i> تجهيز التقرير الشامل'; }
-
-  const cDO = new Date(cm + "-01");
-  let cS = getMonthlyDetailedStats(cm);
-  let pS = getMonthlyDetailedStats(pm);
-
-  const getUniqF = (mStr) => {
-    let uM = {};
-    if (globalDailyInspections) {
-      globalDailyInspections.forEach(r => {
-        let d = r.date ? String(r.date).split('T')[0] : '';
-        if (d.startsWith(mStr) && r.findings) {
-          r.findings.forEach(f => {
-            let k = ((f.category || '').trim() + '___' + (f.item || '').trim() + '___' + (f.location || '').trim()).toLowerCase();
-            let st = String(f.status || f.Status || '').trim().toLowerCase();
-            let nt = String(f.note || '');
-            let ac = String(f.actionTaken || f.action || '');
-            let cl = (st === 'مغلق' || st === 'closed' || nt.includes('تم تلافي') || ac.includes('تم تلافي'));
-            if (!uM[k]) uM[k] = { c: cl, dept: f.responsible || 'أخرى' };
-            else if (cl) uM[k].c = true;
-          });
-        }
-      });
-    }
-    let t = 0, c = 0, o = 0, dp = {};
-    Object.keys(uM).forEach(k => {
-      t++;
-      if (uM[k].c) c++;
-      else { o++; let d = uM[k].dept; dp[d] = (dp[d] || 0) + 1; }
-    });
-    return { t, c, o, dp };
-  };
-
-  let cUF = getUniqF(cm);
-  let pUF = getUniqF(pm);
-  cS.fT = cUF.t; cS.fO = cUF.o; cS.fC = cUF.c;
-  if (Object.keys(cUF.dp).length > 0) cS.fDept = cUF.dp;
-  pS.fT = pUF.t; pS.fO = pUF.o; pS.fC = pUF.c;
-
-  const mEngName = cDO.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-  const mArabicName = cDO.toLocaleString('ar-EG', { month: 'long', year: 'numeric' });
-
-  let oldFix = document.getElementById('mr-page-rules-style');
-  if (oldFix) oldFix.remove();
-  let st = document.createElement('style');
-  st.id = 'mr-page-rules-style';
-  st.innerHTML = `
-    #printable-main-report { font-family: 'Cairo', sans-serif !important; direction: rtl !important; box-sizing: border-box !important; width: 100% !important; max-width: 860px !important; margin: 0 auto !important; padding: 0 !important; background: #ffffff !important; }
-    #printable-main-report * { box-sizing: border-box !important; }
-    .mr-page { padding: 30px 25px !important; background: #ffffff !important; border: 1px solid #e2e8f0 !important; border-radius: 8px !important; margin-bottom: 25px !important; box-shadow: 0 4px 15px rgba(0,0,0,0.04) !important; box-sizing: border-box !important; }
-    .mr-section-header { background: #003366 !important; color: #ffffff !important; padding: 8px 14px !important; border-radius: 6px !important; font-size: 13px !important; font-weight: bold !important; margin-bottom: 15px !important; display: flex !important; justify-content: space-between !important; align-items: center !important; }
-    .mr-table { width: 100% !important; border-collapse: collapse !important; font-size: 10px !important; margin-bottom: 15px !important; }
-    .mr-table th { background: #f0f4f8 !important; color: #003366 !important; font-weight: bold !important; border: 1px solid #b0c4de !important; padding: 7px 6px !important; text-align: center !important; }
-    .mr-table td { border: 1px solid #dcdcdc !important; padding: 6px 8px !important; text-align: center !important; }
-    canvas#mrChart1, canvas#mrChart2, canvas#mrSurveyAirChart, canvas#mrSurveyEvalChart { width: 100% !important; height: 190px !important; max-height: 190px !important; display: block !important; }
-    canvas#mrSpiTrendChart { width: 100% !important; height: 175px !important; max-height: 175px !important; display: block !important; }
-    canvas#mrSpiCatChart, canvas#mrSpiApronChart, canvas#mrSpiWfChart, canvas#mrSpiReportsChart { width: 100% !important; height: 165px !important; max-height: 165px !important; display: block !important; }
-  `;
-  document.head.appendChild(st);
-
-  // 1. صفحة الغلاف
-  let p1Html = `
-    <div class="mr-page" style="text-align: center;">
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #003366; padding-bottom: 12px;">
-        <div style="text-align: right;">
-          <h2 style="color: #003366; font-size: 17px; font-weight: 900; margin: 0;">مطار مرسى علم الدولي</h2>
-          <h3 style="color: #003366; font-size: 15px; font-weight: bold; margin: 4px 0 0 0;">الإدارة العامة للسلامة والمطابقة</h3>
-          <h4 style="color: #555; font-size: 13px; margin: 3px 0 0 0;">إدارة سلامة المطارات</h4>
-        </div>
-        <div><img src="LOGO-removebg-preview (1).png" alt="Logo" style="height: 65px; object-fit: contain;"></div>
-      </div>
-
-      <div style="margin: 30px auto 20px auto; width: 100%;">
-        <img src="report cover.jpg" onerror="this.onerror=null; this.src='Gemini_Generated_Image_vgja40vgja.jpg.jpg';" alt="Airport Safety" style="width: 100%; max-width: 680px; max-height: 400px; object-fit: contain; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,51,102,0.12); border: 1px solid #e0e0e0; display: block; margin: 0 auto;">
-      </div>
-
-      <div style="margin: 20px auto 10px auto;">
-        <div style="display: inline-block; background: #003366; color: #ffffff; padding: 8px 34px; border-radius: 25px; font-weight: bold; font-size: 15px; box-shadow: 0 4px 12px rgba(0,51,102,0.25); font-family: sans-serif; letter-spacing: 0.5px;">
-          ${mEngName}
-        </div>
-      </div>
-
-      <div style="display: flex; justify-content: space-between; align-items: flex-end; border-top: 1.5px solid #003366; padding-top: 15px; font-size: 12px; color: #333; margin-top: 40px;">
-        <div style="text-align: right;">
-          <span style="color: #777;">الجهة المصدرة:</span><br>
-          <strong style="color: #003366; font-size: 13px;">الإدارة العامة للسلامة والمطابقة</strong>
-        </div>
-        <div style="text-align: left; direction: ltr;">
-          <span style="color: #777;">Prepared By:</span><br>
-          <strong style="color: #003366; font-size: 14px;">${prepBy}</strong>
-        </div>
-      </div>
-    </div>
-  `;
-
-  // 2. الصفحة الثانية: مؤشرات الأداء العامة
-  let kpRows = '';
-  const kp = [
-    { l: "عدد التحركات الجوية", p: pS.mov, c: cS.mov, h: true, u: "" },
-    { l: "عدد الحوادث", p: pS.acc, c: cS.acc, h: false, u: "" },
-    { l: "عدد الوقائع", p: pS.inc, c: cS.inc, h: false, u: "" },
-    { l: "حالات عدم المطابقة (الإجمالي)", p: pS.fT, c: cS.fT, h: false, u: "" },
-    { l: "حالات عدم المطابقة المعلقة", p: pS.fO, c: cS.fO, h: false, u: "" },
-    { l: "حالات عدم المطابقة التي تم تلافيها", p: pS.fC, c: cS.fC, h: true, u: "" },
-    { l: "استبيان الطيارين", p: pS.surv.length, c: cS.surv.length, h: true, u: "" },
-    { l: "تقارير السلامة المستلمة (Received Safety Reports)", p: pS.recRep, c: cS.recRep, h: true, u: "" },
-    { l: "تقارير السلامة المغلقة (Closed Safety Reports)", p: pS.clsRep, c: cS.clsRep, h: true, u: "" },
-    { l: "كمية الأجسام الغريبة FOD (بلاستيك + معدن)", p: pS.fTot, c: cS.fTot, h: false, u: "كجم", isF: true }
-  ];
-
-  kp.forEach(i => {
-    let d = i.c - i.p;
-    let tH = formatTrendDifference(d, i.h, i.u);
-    let cD = i.isF ? i.c.toFixed(3) + " " + i.u : (i.c > 0 ? i.c.toLocaleString() : '0');
-    let pD = i.isF ? i.p.toFixed(3) + " " + i.u : (i.p > 0 ? i.p.toLocaleString() : '0');
-    kpRows += `<tr><td style="border: 1px solid #dcdcdc; padding: 7px 10px; text-align: right; font-weight: bold; font-size: 11px;">${i.l}</td><td style="border: 1px solid #dcdcdc; padding: 7px; direction: ltr; font-size: 11px;">${pD}</td><td style="border: 1px solid #dcdcdc; padding: 7px; direction: ltr; font-weight: bold; background: #f9fbfd; font-size: 11px;">${cD}</td><td style="border: 1px solid #dcdcdc; padding: 7px; text-align: center; font-size: 11px;">${tH}</td></tr>`;
-  });
-
-  let p2Html = `
-    <div class="mr-page">
-      <div class="mr-section-header"><span>أولاً: مؤشرات الأداء العامة لمنطقة التحركات الجوية</span><span style="font-size: 10.5px; opacity: 0.9;">مقارنة مع الشهر السابق</span></div>
-      <div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table"><thead><tr><th style="width: 42%; text-align: right; padding-right: 12px;">البيان</th><th style="width: 18%;">الشهر السابق</th><th style="width: 18%;">الشهر الحالي</th><th style="width: 22%;">الفرق والاتجاه</th></tr></thead><tbody>${kpRows}</tbody></table></div>
-      <div class="mr-section-header" style="margin-top: 25px;"><span>ثانياً: الحصر والتحليل البياني للمخالفات والوقائع</span><span style="font-size: 10.5px; opacity: 0.9;">الرصد والإدارات المسؤولة</span></div>
-      <div style="display: flex; gap: 15px; margin-top: 10px; flex-wrap: wrap;">
-        <div style="flex: 1; min-width: 280px; background: #fafafa; border: 1px solid #ddd; padding: 10px; border-radius: 6px; text-align: center;"><h5 style="color: #003366; margin: 0 0 8px 0; font-size: 11px;">المخالفات المرصودة طبقاً للإدارة المسؤولة</h5><canvas id="mrChart1"></canvas></div>
-        <div style="flex: 1; min-width: 280px; background: #fafafa; border: 1px solid #ddd; padding: 10px; border-radius: 6px; text-align: center;"><h5 style="color: #003366; margin: 0 0 8px 0; font-size: 11px;">تصنيف الوقائع والحوادث المسجلة</h5><canvas id="mrChart2"></canvas></div>
-      </div>
-    </div>
-  `;
-
-  // 3. الصفحة الثالثة: مؤشرات الأداء التشغيلية YTD
-  let p3SpiHtml = `
-    <div class="mr-page">
-      <div class="mr-section-header"><span>ثالثاً: مؤشرات السلامة التشغيلية وحركة الطائرات (تراكمي للسنة الحالية حتى شهر التقرير)</span><span style="font-size: 10.5px; opacity: 0.9;">Year-to-Date (YTD)</span></div>
-      <div style="background: #fafafa; border: 1px solid #ddd; padding: 10px; border-radius: 6px; margin-bottom: 15px;"><h5 style="color: #003366; margin: 0 0 8px 0; font-size: 11px; text-align: center;">منحنى حركة الطائرات التراكمي (${curYear}) حتى شهر ${mArabicName}</h5><canvas id="mrSpiTrendChart"></canvas></div>
-      <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px;">
-        <div style="background: #fafafa; border: 1px solid #ddd; padding: 8px; border-radius: 6px; text-align: center;"><h6 style="color: #003366; margin: 0 0 6px 0; font-size: 9.5px; font-weight: bold;">توزيع المؤشرات حسب التصنيف</h6><canvas id="mrSpiCatChart"></canvas></div>
-        <div style="background: #fafafa; border: 1px solid #ddd; padding: 8px; border-radius: 6px; text-align: center;"><h6 style="color: #003366; margin: 0 0 6px 0; font-size: 9.5px; font-weight: bold;">مؤشرات الممرات والساحة</h6><canvas id="mrSpiApronChart"></canvas></div>
-        <div style="background: #fafafa; border: 1px solid #ddd; padding: 8px; border-radius: 6px; text-align: center;"><h6 style="color: #003366; margin: 0 0 6px 0; font-size: 9.5px; font-weight: bold;">المهبط، الحياة البرية والأجسام الغريبة</h6><canvas id="mrSpiWfChart"></canvas></div>
-        <div style="background: #fafafa; border: 1px solid #ddd; padding: 8px; border-radius: 6px; text-align: center;"><h6 style="color: #003366; margin: 0 0 6px 0; font-size: 9.5px; font-weight: bold;">تقارير السلامة المستلمة والمغلقة (YTD)</h6><canvas id="mrSpiReportsChart"></canvas></div>
-      </div>
-    </div>
-  `;
-
-  // 4. الصفحة الرابعة: حصر وسجل الوقائع والحوادث
-  let iLHtml = '';
-  let gI = {};
-  cS.incList.forEach(i => { let ct = i.Characterization ? i.Characterization.split('/')[0].trim() : 'Others'; if (!gI[ct]) gI[ct] = []; gI[ct].push(i); });
-
-  if (Object.keys(gI).length === 0) {
-    iLHtml = `<div style="background: #e8f5e9; border: 1.5px solid #28a745; padding: 30px; border-radius: 8px; text-align: center; margin: 30px 0;"><i class="fa-solid fa-shield-halved" style="color: #28a745; font-size: 3rem; margin-bottom: 10px;"></i><h3 style="color: #155724; margin: 0 0 6px 0;">سجل آمن 100%</h3><p style="color: #28a745; margin: 0; font-weight: bold; font-size: 12px;">لم يتم تسجيل أي حوادث أو وقائع في منطقة التحركات الجوية خلال شهر ${mArabicName}.</p></div>`;
-  } else {
-    let cIdx = 1;
-    for (let ct in gI) {
-      iLHtml += `<div style="background: #003366; color: #fff; font-weight: bold; padding: 6px 12px; margin-top: 12px; border-radius: 4px; display: flex; justify-content: space-between; font-size: 11px; direction: ltr;"><span>${ct} (${cIdx})</span><span>Count: ${gI[ct].length}</span></div><div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: left; margin-bottom: 12px;"><thead><tr><th style="width: 5%; text-align: center;">Seq</th><th style="width: 55%; text-align: center;">Description / Action Taken</th><th style="width: 15%; text-align: center;">Date</th><th style="width: 25%; text-align: center;">Flight Information</th></tr></thead><tbody>`;
-      gI[ct].forEach((i, x) => {
-        let dt = i.Date ? String(i.Date).split('T')[0] : '';
-        let ds = i.Description ? i.Description.replace(/\n/g, '<br>') : '-';
-        let ac = i.Action_Taken ? i.Action_Taken.replace(/\n/g, '<br>') : '-';
-        let dsDir = /[\u0600-\u06FF]/.test(ds) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-        let acDir = /[\u0600-\u06FF]/.test(ac) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-        let fInfo = `<b>Airline:</b> ${i.CAR || '-'}<br><b>Local Agent:</b> ${i.Equipment_Owned || '-'}<br><b>FLT NO:</b> ${i.Flight_No || '-'}<br><b>REG:</b> ${i.REG || '-'}`;
-        iLHtml += `<tr><td style="text-align: center; font-weight: bold; vertical-align: middle; font-size: 11px;">0${x + 1}</td><td style="padding: 8px 10px; vertical-align: middle;"><div style="text-align: center; margin-bottom: 3px;"><strong style="color: #003366; text-decoration: underline; font-size: 10px;">الوصف / Description</strong></div><div style="${dsDir} margin-bottom: 10px; line-height: 1.4; font-size: 9.5px;">${ds}</div><div style="text-align: center; margin-bottom: 3px;"><strong style="color: #28a745; text-decoration: underline; font-size: 10px;">الإجراء المتخذ / Action Taken</strong></div><div style="${acDir} line-height: 1.4; font-size: 9.5px; color: #155724;">${ac}</div></td><td style="text-align: center; vertical-align: middle; font-weight: bold;">${dt}</td><td style="text-align: left; vertical-align: middle; line-height: 1.5; font-size: 9px;">${fInfo}</td></tr>`;
-      });
-      iLHtml += `</tbody></table></div>`;
-      cIdx++;
-    }
-  }
-
-  let p4Html = `<div class="mr-page"><div class="mr-section-header"><span>رابعاً: حصر وسجل الوقائع والحوادث المسجلة خلال الشهر</span><span style="font-size: 10.5px; opacity: 0.9;">إجمالي الوقائع: ${cS.inc + cS.acc}</span></div>${iLHtml}</div>`;
-
-  // 5. الصفحة الخامسة: استبيان الطيارين
-  let mS = { "Excellent": {}, "Good": {}, "Poor": {}, "N/A": {}, "Blank": {} };
-  criteriaList.forEach(c => { mS["Excellent"][c] = 0; mS["Good"][c] = 0; mS["Poor"][c] = 0; mS["N/A"][c] = 0; mS["Blank"][c] = 0; });
-  let aC = {}, eTC = { "Excellent": 0, "Good": 0, "Poor": 0, "N/A": 0, "Blank": 0 }, cL = [];
-  cS.surv.forEach(s => {
-    if (s.CAR) aC[s.CAR] = (aC[s.CAR] || 0) + 1;
-    criteriaList.forEach(c => { let v = s[c] || "Blank"; if (mS[v]) mS[v][c]++; if (eTC[v] !== undefined) eTC[v]++; });
-    if (s.Captain_Comments && s.Captain_Comments.trim() !== "") cL.push(s);
-  });
-
-  let mH = `<div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: center; font-size: 8.5px;"><thead><tr style="background: #003366; color: #fff;"><th style="padding: 4px 6px; text-align: left; width: 40%; background: #003366; color: #fff;">Evaluation Criteria</th><th style="padding: 4px; background: #28a745; color: #fff; width: 12%;">Excellent</th><th style="padding: 4px; background: #ffc107; color: #000; width: 12%;">Good</th><th style="padding: 4px; background: #dc3545; color: #fff; width: 12%;">Poor</th><th style="padding: 4px; background: #6c757d; color: #fff; width: 12%;">N/A</th><th style="padding: 4px; background: #1a2a6c; color: #fff; width: 12%;">Blank</th></tr></thead><tbody>`;
-  criteriaList.forEach(c => {
-    mH += `<tr><td style="padding: 3px 6px; text-align: left; font-weight: bold; background: #fbfbfb;">${c}</td><td style="padding: 3px; color: ${mS["Excellent"][c] > 0 ? '#28a745' : '#bbb'}; font-weight: bold;">${mS["Excellent"][c] || 0}</td><td style="padding: 3px; color: ${mS["Good"][c] > 0 ? '#ffc107' : '#bbb'}; font-weight: bold;">${mS["Good"][c] || 0}</td><td style="padding: 3px; color: ${mS["Poor"][c] > 0 ? '#dc3545' : '#bbb'}; font-weight: bold;">${mS["Poor"][c] || 0}</td><td style="padding: 3px; color: #777;">${mS["N/A"][c] || 0}</td><td style="padding: 3px; color: #777;">${mS["Blank"][c] || 0}</td></tr>`;
-  });
-  mH += `</tbody></table></div>`;
-
-  let cH = `<div style="direction: ltr; text-align: left; margin-top: 15px;"><h5 style="color: #003366; margin-bottom: 6px; font-size: 11px;">Captain Comments & Observations:</h5><div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: left; font-size: 9px;"><thead><tr><th style="width: 15%;">Airline</th><th style="width: 12%; text-align: center;">FLT NO</th><th style="width: 12%; text-align: center;">Type</th><th style="width: 12%; text-align: center;">Date</th><th style="width: 12%; text-align: center;">REG</th><th style="width: 37%;">Comments</th></tr></thead><tbody>`;
-  if (cL.length === 0) cH += `<tr><td colspan="6" style="padding: 8px; text-align: center; color: #777;">No comments recorded for this month.</td></tr>`;
-  else cL.forEach(s => {
-    let cmt = s.Captain_Comments || '-';
-    let cmtDir = /[\u0600-\u06FF]/.test(cmt) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-    cH += `<tr><td style="font-weight: bold;">${s.CAR || '-'}</td><td style="text-align: center;">${s.Flight_NO || '-'}</td><td style="text-align: center;">${s.TYPE || '-'}</td><td style="text-align: center;" dir="ltr">${s.Date ? String(s.Date).split('T')[0] : ''}</td><td style="text-align: center;">${s.REG || '-'}</td><td style="${cmtDir}">${cmt}</td></tr>`;
-  });
-  cH += `</tbody></table></div></div>`;
-
-  let p5Html = `
-    <div class="mr-page">
-      <div class="mr-section-header"><span>خامساً: استبيان الطيارين (Pilot Safety Surveys)</span><span style="font-size: 10.5px; opacity: 0.9;">إجمالي الاستبيانات: ${cS.surv.length}</span></div>
-      <div style="display: flex; gap: 15px; margin-bottom: 15px; flex-wrap: wrap;">
-        <div style="flex: 1; min-width: 280px; background: #fafafa; border: 1px solid #ddd; padding: 10px; border-radius: 6px; text-align: center;"><h5 style="color: #003366; margin: 0 0 8px 0; font-size: 11px;">مشاركات شركات الطيران</h5><canvas id="mrSurveyAirChart"></canvas></div>
-        <div style="flex: 1; min-width: 280px; background: #fafafa; border: 1px solid #ddd; padding: 10px; border-radius: 6px; text-align: center;"><h5 style="color: #003366; margin: 0 0 8px 0; font-size: 11px;">توزيع التقييم العام للخدمات</h5><canvas id="mrSurveyEvalChart"></canvas></div>
-      </div>
-      <div style="text-align: center; margin-bottom: 8px;"><h5 style="color: #003366; margin: 0; font-size: 12px; font-weight: bold;">مصفوفة تقييم بنود السلامة (Safety Evaluation Matrix)</h5></div>
-      ${mH}${cH}
-    </div>
-  `;
-
-  // 6. الصفحة السادسة: حصر وتصنيف FOD والتوقيع الأخير
-  let fF = globalFod.filter(f => { let rd = f.Date || f.date || ''; return (typeof rd === 'string' ? rd : new Date(rd).toISOString()).split('T')[0].startsWith(cm); });
-  let tp = 0, tm = 0, fR = '';
-  fodLocations.forEach(loc => {
-    let matching = fF.filter(f => String(f.Location || f.location || '').trim().toLowerCase() === loc.loc.toLowerCase());
-    let p = matching.reduce((acc, r) => acc + (parseFloat(r.Plastic || r.plastic || 0) || 0), 0);
-    let met = matching.reduce((acc, r) => acc + (parseFloat(r.Metal || r.metal || 0) || 0), 0);
-    tp += p; tm += met;
-    let lastRec = matching.length > 0 ? matching[matching.length - 1] : null;
-    let dD = lastRec && (lastRec.Date || lastRec.date) ? String(lastRec.Date || lastRec.date).split('T')[0] : '---';
-    fR += `<tr><td style="padding: 8px;" dir="ltr">${dD}</td><td style="padding: 8px; text-align: left; font-weight: bold;">${loc.loc}</td><td style="padding: 8px;">${loc.area}</td><td style="padding: 8px;">${p > 0 ? p.toFixed(3) + ' kg' : '---'}</td><td style="padding: 8px;">${met > 0 ? met.toFixed(3) + ' kg' : '---'}</td><td style="padding: 8px; font-weight: bold;">${(p + met) > 0 ? (p + met).toFixed(3) + ' kg' : '---'}</td></tr>`;
-  });
-
-  let p6Html = `
-    <div class="mr-page">
-      <div class="mr-section-header"><span>سادساً: حصر وتصنيف الأجسام الغريبة (F.O.D Collected)</span><span style="font-size: 10.5px; opacity: 0.9;">شهر ${mArabicName}</span></div>
-      <div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: center; font-size: 10px;"><thead><tr><th rowspan="2" style="width: 15%;">Date</th><th rowspan="2" style="width: 32%; text-align: left;">Location</th><th rowspan="2" style="width: 15%;">Area</th><th colspan="2" style="width: 24%;">FOD Quantity</th><th rowspan="2" style="width: 14%;">Total</th></tr><tr><th>Plastic (kg)</th><th>Metal (kg)</th></tr></thead><tbody>${fR}<tr style="background: #f0f4f8; font-weight: bold;"><td colspan="3" style="text-align: left; padding: 10px;">Total Weight</td><td style="padding: 10px; color: #003366;">${tp.toFixed(3)} kg</td><td style="padding: 10px; color: #003366;">${tm.toFixed(3)} kg</td><td style="padding: 10px; color: #28a745; font-size: 12px;">${(tp + tm).toFixed(3)} kg</td></tr></tbody></table></div>
-      <div style="margin-top: 50px;">
-        <div style="text-align: left; direction: ltr; padding-left: 15px;">
-          <div style="font-size: 13px; font-weight: bold; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">Prepared By:</div>
-          <div style="font-size: 16px; font-weight: 900; color: #003366; margin: 4px 0 2px 0;">${prepBy}</div>
-          <div style="font-size: 13px; font-weight: 700; color: #333;">Airport Safety Department</div>
-        </div>
-      </div>
-    </div>
-  `;
-
-  const repMain = document.getElementById('printable-main-report');
-  if (repMain) { repMain.innerHTML = p1Html + p2Html + p3SpiHtml + p4Html + p5Html + p6Html; repMain.style.display = 'block'; }
-
-  if (monthlyChart1) monthlyChart1.destroy();
-  if (monthlyChart2) monthlyChart2.destroy();
-  Chart.defaults.font.family = "'Cairo', sans-serif";
-
-  let c1El = document.getElementById('mrChart1');
-  if (c1El) { monthlyChart1 = new Chart(c1El.getContext('2d'), { type: 'bar', data: { labels: Object.keys(cS.fDept), datasets: [{ label: 'المخاطر طبقاً للإدارة', data: Object.values(cS.fDept), backgroundColor: '#003366', borderRadius: 4 }] }, options: { responsive: true, maintainAspectRatio: false } }); }
-
-  let iTC = {};
-  cS.incList.forEach(i => { let ct = i.Characterization ? i.Characterization.split('/')[0].trim() : 'أخرى'; iTC[ct] = (iTC[ct] || 0) + 1; });
-
-  let c2El = document.getElementById('mrChart2');
-  if (c2El) { monthlyChart2 = new Chart(c2El.getContext('2d'), { type: 'bar', data: { labels: Object.keys(iTC), datasets: [{ label: 'الوقائع', data: Object.values(iTC), backgroundColor: '#dc3545', borderRadius: 4 }] }, options: { responsive: true, maintainAspectRatio: false } }); }
-
-  const mNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const ytdMonths = mNames.slice(0, mInt);
   const spiRec = (window.globalSpiRecords && window.globalSpiRecords[curYear]) ? window.globalSpiRecords[curYear] : { movements: {}, events: {} };
   const ytdMovData = ytdMonths.map((_, i) => (spiRec.movements && spiRec.movements[i + 1]) ? Number(spiRec.movements[i + 1]) : 0);
@@ -5020,7 +3446,7 @@ async function sendReportViaEmail() {
     let hB = `<div dir="rtl" style="font-family: Arial, sans-serif; color: #333; line-height: 1.6; max-width: 800px; margin: 0 auto;"><h2 style="color: #003366; border-bottom: 2px solid #003366; padding-bottom: 8px;">التقرير الشهري لمنطقة التحركات الجوية - ${m}</h2><p><b>السادة / إدارة السلامة والمطابقة المحترمين،</b><br>تحية طيبة وبعد،،<br><br>نرفق لسيادتكم التقرير الشهري الشامل لمؤشرات السلامة لمنطقة التحركات الجوية لشهر (${m}).</p><p>يرجى الاطلاع على صورة التقرير المرفقة أدناه.</p><div style="text-align: center; margin: 20px 0;"><img src="cid:monthlyReportImage" style="max-width: 100%; height: auto; border: 1px solid #ddd; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);" alt="التقرير الشهري"></div><p>وتفضلوا بقبول فائق الاحترام والتقدير،،<br><b>مُعِد التقرير:</b> ${prepBy}<br><b>إدارة سلامة المطارات</b><br><b>مطار مرسى علم الدولي</b></p></div>`;
     await fetch(API_URL, {
       method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: "sendReportEmail", performedBy: getCurrentActorName(), subject: `التقرير الشهري لمنطقة التحركات الجوية - ${m}`, htmlBody: hB, imageData: imgData, imageName: `Airside_Safety_Report_${m}.jpg` })
+      body: JSON.stringify({ action: "sendReportEmail", sessionToken: window.getRmfSessionToken(), performedBy: getCurrentActorName(), subject: `التقرير الشهري لمنطقة التحركات الجوية - ${m}`, htmlBody: hB, imageData: imgData, imageName: `Airside_Safety_Report_${m}.jpg` })
     });
     alert("✅ تم إرسال التقرير الشامل بنجاح إلى إدارة السلامة والمطابقة!");
   } catch (err) {
@@ -5039,7 +3465,7 @@ function getLoginUsersCatalog() {
   let sourceList = Array.isArray(globalUsers) ? globalUsers : [];
   if (sourceList.length === 0) {
     try {
-      const cached = JSON.parse(localStorage.getItem('rmf_users_cache') || '[]');
+      const cached = JSON.parse(localStorage.getItem('rmf_public_users') || '[]');
       if (Array.isArray(cached) && cached.length > 0) sourceList = cached;
     } catch (e) {}
   }
@@ -5078,9 +3504,9 @@ function renderLoginUsersDropdown(filterText = "") {
     return;
   }
   lst.innerHTML = users.map(u => `
-    <div class="login-user-opt" data-username="${u.Username.replace(/"/g, '&quot;')}" style="padding:8px 12px;border-bottom:1px solid #eef2f6;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap;transition:background 0.15s;" onmouseover="this.style.background='#f0f6ff'" onmouseout="this.style.background='#fff'">
-      <span style="font-weight:800;color:#003366;font-size:0.9rem;white-space:nowrap;"><i class="fa-solid fa-user-check" style="color:#17a2b8;margin-left:5px;"></i>${u.Username}</span>
-      <span style="font-size:0.74rem;color:#475569;background:#f1f5f9;padding:2px 8px;border-radius:10px;font-weight:bold;white-space:nowrap;">${u.Role || ''}</span>
+    <div class="login-user-opt" data-username="${window.escapeHtml(u.Username)}" style="padding:8px 12px;border-bottom:1px solid #eef2f6;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap;transition:background 0.15s;" onmouseover="this.style.background='#f0f6ff'" onmouseout="this.style.background='#fff'">
+      <span style="font-weight:800;color:#003366;font-size:0.9rem;white-space:nowrap;"><i class="fa-solid fa-user-check" style="color:#17a2b8;margin-left:5px;"></i>${window.escapeHtml(u.Username)}</span>
+      <span style="font-size:0.74rem;color:#475569;background:#f1f5f9;padding:2px 8px;border-radius:10px;font-weight:bold;white-space:nowrap;">${window.escapeHtml(u.Role || '')}</span>
     </div>
   `).join('');
 
@@ -5153,7 +3579,7 @@ function saveNewAircraft() {
 }
 
 function escapeSingleQuote(str) {
-  return String(str || '').split("'").join("\\'");
+  return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 }
 
 function addUser(e) {
@@ -5163,9 +3589,10 @@ function addUser(e) {
   let user = document.getElementById('newUsername').value.trim();
   let pass = document.getElementById('newUserPass').value.trim();
   if (!user || !pass) return alert('يرجى إدخال اسم المستخدم وكلمة المرور!');
-  safePost({ action: "addUser", performedBy: getCurrentActorName(), role: role, username: user, password: pass }, document.querySelector('#account-management-section .submit-btn'), document.getElementById('userMsg'), "تم إضافة الحساب بنجاح!", () => {
-    globalUsers.push({ Role: role, Username: user, Password: pass });
-    try { localStorage.setItem('rmf_users_cache', JSON.stringify(globalUsers)); } catch (e) {}
+  if (pass.length < 4) return alert('يجب ألا تقل كلمة المرور عن 4 أحرف أو أرقام!');
+  safePost({ action: "addUser", performedBy: getCurrentActorName(), role: role, username: user, password: pass }, document.querySelector('#account-management-section .submit-btn'), document.getElementById('userMsg'), "تم إضافة الحساب وتشفير كلمة المرور بنجاح!", () => {
+    globalUsers.push({ Role: role, Username: user });
+    try { localStorage.setItem('rmf_public_users', JSON.stringify(globalUsers)); } catch (e) {}
     populateUsersDropdown(globalUsers);
     renderUsersTable();
     document.getElementById('newUsername').value = '';
@@ -5187,12 +3614,12 @@ function renderUsersTable() {
     return `
       <tr>
         <td>${idx + 1}</td>
-        <td><b>${u.Role || '-'}</b></td>
-        <td style="font-weight:bold;color:#003366;">${u.Username || '-'}</td>
-        <td dir="ltr" style="font-family:monospace;font-weight:bold;">${u.Password || '****'}</td>
+        <td><b>${window.escapeHtml(u.Role || '-')}</b></td>
+        <td style="font-weight:bold;color:#003366;">${window.escapeHtml(u.Username || '-')}</td>
+        <td dir="ltr"><span style="background:#e8f5e9;color:#155724;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:bold;"><i class="fa-solid fa-lock"></i> مشفرة (SHA-256)</span></td>
         <td style="white-space:nowrap;">
           <button type="button" onclick="editUserPassword('${safeU}', '${safeR}')" style="background:#ffc107;color:#000;border:none;padding:5px 10px;border-radius:4px;cursor:pointer;font-weight:bold;font-size:11px;margin-left:4px;">
-            <i class="fa-solid fa-key"></i> تعديل كلمة السر
+            <i class="fa-solid fa-key"></i> تغيير كلمة السر
           </button>
           ${String(u.Username).toLowerCase() !== 'admin' ? `<button type="button" onclick="deleteUserAccount('${safeU}')" style="background:#dc3545;color:#fff;border:none;padding:5px 9px;border-radius:4px;cursor:pointer;font-size:11px;"><i class="fa-solid fa-trash"></i></button>` : ''}
         </td>
@@ -5206,16 +3633,14 @@ function editUserPassword(username, role) {
   const newPass = prompt(`أدخل كلمة المرور الجديدة للمستخدم (${username}):`);
   if (!newPass || !newPass.trim()) return;
   const cleanPass = newPass.trim();
-  const uObj = globalUsers.find(u => u.Username === username);
-  if (uObj) uObj.Password = cleanPass;
-  renderUsersTable();
+  if (cleanPass.length < 4) return alert('يجب ألا تقل كلمة المرور عن 4 أحرف أو أرقام!');
   safePost({
     action: "updateUserPassword",
     performedBy: getCurrentActorName(),
     username: username,
     role: role,
     newPassword: cleanPass
-  }, null, document.getElementById('userMsg'), `تم تحديث كلمة مرور (${username}) بنجاح!`, () => {
+  }, null, document.getElementById('userMsg'), `تم تحديث وتشفير كلمة مرور (${username}) بنجاح!`, () => {
     setTimeout(() => refreshAppLogs(), 1200);
   });
 }
@@ -5223,15 +3648,15 @@ function editUserPassword(username, role) {
 function deleteUserAccount(username) {
   if (!isCurrentUserAdmin()) return alert('⚠️ للمدير فقط!');
   if (!confirm(`⚠️ هل أنت متأكد من حذف حساب (${username}) نهائياً؟`)) return;
-  globalUsers = globalUsers.filter(u => u.Username !== username);
-  try { localStorage.setItem('rmf_users_cache', JSON.stringify(globalUsers)); } catch (e) {}
-  populateUsersDropdown(globalUsers);
-  renderUsersTable();
   safePost({
     action: "deleteUser",
     performedBy: getCurrentActorName(),
     username: username
   }, null, document.getElementById('userMsg'), `تم حذف حساب (${username}) بنجاح!`, () => {
+    globalUsers = globalUsers.filter(u => u.Username !== username);
+    try { localStorage.setItem('rmf_public_users', JSON.stringify(globalUsers)); } catch (e) {}
+    populateUsersDropdown(globalUsers);
+    renderUsersTable();
     setTimeout(() => refreshAppLogs(), 1200);
   });
 }
@@ -5270,24 +3695,26 @@ function renderAppLogs() {
     const act = String(row.Action || '-');
     const st = String(row.Status || 'تم');
     let badgeBg = '#17a2b8';
-    if (act.includes('دخول')) badgeBg = '#003366';
-    else if (act.includes('حذف')) badgeBg = '#dc3545';
+    if (act.includes('فشل') || act.includes('مرفوض') || act.includes('حظر') || act.includes('حذف')) badgeBg = '#dc3545';
+    else if (act.includes('دخول')) badgeBg = '#003366';
     else if (act.includes('تعديل') || act.includes('تحديث')) badgeBg = '#e67e22';
     else if (act.includes('إضافة') || act.includes('حفظ') || act.includes('إرسال') || act.includes('تسجيل') || act.includes('إدخال') || act.includes('رفع')) badgeBg = '#28a745';
 
     return `
       <tr>
         <td>${idx + 1}</td>
-        <td dir="ltr" style="font-weight:bold;white-space:nowrap;">${row.Timestamp || '-'}</td>
-        <td><span style="background:${badgeBg};color:#fff;padding:3px 9px;border-radius:12px;font-weight:bold;font-size:10.5px;display:inline-block;">${act}</span></td>
-        <td style="color:#28a745;font-weight:bold;">${st}</td>
-        <td style="text-align:right;line-height:1.5;font-weight:600;">${row.Details || '-'}</td>
+        <td dir="ltr" style="font-weight:bold;white-space:nowrap;">${window.escapeHtml(row.Timestamp || '-')}</td>
+        <td><span style="background:${badgeBg};color:#fff;padding:3px 9px;border-radius:12px;font-weight:bold;font-size:10.5px;display:inline-block;">${window.escapeHtml(act)}</span></td>
+        <td style="color:${st.includes('فشل') || st.includes('مرفوض') ? '#dc3545' : '#28a745'};font-weight:bold;">${window.escapeHtml(st)}</td>
+        <td style="text-align:right;line-height:1.5;font-weight:600;">${window.escapeHtml(row.Details || '-')}</td>
       </tr>
     `;
   }).join('');
 }
 
 function refreshAppLogs() {
+  const tok = window.getRmfSessionToken();
+  if (!tok) return;
   const btn = document.getElementById('refreshLogsBtn');
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري التحديث...'; }
   const cb = 'jsonpLogs_' + Math.round(100000 * Math.random());
@@ -5316,7 +3743,7 @@ function refreshAppLogs() {
     }
   };
   const s = document.createElement('script');
-  s.src = API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb;
+  s.src = window.appendRmfTokenToUrl(API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb);
   s.onerror = () => {
     clearTimeout(timer);
     delete window[cb];
@@ -5325,7 +3752,6 @@ function refreshAppLogs() {
   };
   document.body.appendChild(s);
 }
-
 
 // =============================================================================
 // 14. قسم سلامة الحماية المدنية (Civil Defense Daily & Monthly Module)
@@ -6161,7 +4587,7 @@ async function sendCdMonthlyEmail() {
     const cvs = await html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
     const imgData = cvs.toDataURL('image/jpeg', 0.85);
     const hB = `<div dir="rtl" style="font-family:Arial,sans-serif;color:#333;line-height:1.6;"><h2 style="color:#dc3545;border-bottom:2px solid #dc3545;padding-bottom:8px;">التقرير الشهري لقسم سلامة الحماية المدنية - ${mStr}</h2><p><b>السادة / الإدارة العامة للسلامة والمطابقة المحترمين،</b><br>تحية طيبة وبعد،،<br><br>نرفق لسيادتكم التقرير الشهري لحالة السلامة والمعدات بقسم الحماية المدنية بمطار مرسى علم الدولي عن شهر (${mStr}).</p><div style="text-align:center;margin:20px 0;"><img src="cid:monthlyReportImage" style="max-width:100%;height:auto;border:1px solid #ddd;border-radius:8px;"></div><p><b>إعداد:</b> ${prepBy} - مسئول سلامة الحماية المدنية</p></div>`;
-    await fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: "sendReportEmail", performedBy: getCurrentActorName(), subject: `التقرير الشهري لقسم سلامة الحماية المدنية - ${mStr}`, htmlBody: hB, imageData: imgData, imageName: `Civil_Defense_Report_${mStr}.jpg` }) });
+    await fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: "sendReportEmail", sessionToken: window.getRmfSessionToken(), performedBy: getCurrentActorName(), subject: `التقرير الشهري لقسم سلامة الحماية المدنية - ${mStr}`, htmlBody: hB, imageData: imgData, imageName: `Civil_Defense_Report_${mStr}.jpg` }) });
     alert("✅ تم إرسال التقرير الشهري للحماية المدنية بالإيميل بنجاح!");
   } catch (err) { alert("❌ تعذر إرسال الإيميل."); }
 }

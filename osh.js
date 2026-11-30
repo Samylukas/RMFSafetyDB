@@ -1,3 +1,17 @@
+
+function getModuleSessionToken() {
+  if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
+  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+}
+function appendModuleToken(url) {
+  const t = getModuleSessionToken();
+  return t ? (url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(t)) : url;
+}
+function escModHtml(v) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
+  return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 /**
  * General Department of Safety and Compliance - Marsa Alam Airport
  * Occupational Safety & Health Module (osh.js)
@@ -180,9 +194,9 @@ function applyOshServerData(d) {
 
 async function postOshPayloadToServer(payload) {
   try {
+    if (payload && typeof payload === 'object') payload.sessionToken = getModuleSessionToken();
     await fetch(window.API_URL, {
       method: 'POST',
-      mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
     });
@@ -198,14 +212,15 @@ function syncOshFromServer() {
   fetch(window.API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'getOshEnvData' })
+    body: JSON.stringify({ action: 'getOshEnvData', sessionToken: getModuleSessionToken() })
   })
     .then(r => r.json())
     .then(d => applyOshServerData(d))
     .catch(() => {});
 
   // 2. GET fetch
-  fetch(window.API_URL + '?action=getOshEnvData&_t=' + Date.now(), { method: 'GET' })
+  if (!getModuleSessionToken()) return;
+  fetch(appendModuleToken(window.API_URL + '?action=getOshEnvData&_t=' + Date.now()), { method: 'GET' })
     .then(r => r.json())
     .then(d => applyOshServerData(d))
     .catch(() => {});
@@ -216,7 +231,7 @@ function syncOshFromServer() {
     try { applyOshServerData(d); } finally { delete window[cb1]; }
   };
   const s1 = document.createElement('script');
-  s1.src = window.API_URL + '?action=getOshEnvData&_t=' + Date.now() + '&callback=' + cb1;
+  s1.src = appendModuleToken(window.API_URL + '?action=getOshEnvData&_t=' + Date.now() + '&callback=' + cb1);
   s1.onerror = () => { delete window[cb1]; };
   document.body.appendChild(s1);
 
@@ -226,7 +241,7 @@ function syncOshFromServer() {
     try { applyOshServerData(d); } finally { delete window[cb2]; }
   };
   const s2 = document.createElement('script');
-  s2.src = window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb2;
+  s2.src = appendModuleToken(window.API_URL + '?action=getAppData&_t=' + Date.now() + '&callback=' + cb2);
   s2.onerror = () => { delete window[cb2]; };
   document.body.appendChild(s2);
 }
@@ -834,7 +849,7 @@ async function sendOshMonthlyEmail() {
   if (!el || el.style.display === 'none') return alert("اضغط على عرض التقرير أولاً!");
   const cvs = await html2canvas(el, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
   const imgData = cvs.toDataURL('image/jpeg', 0.85);
-  await fetch(window.API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendReportEmail', subject: `التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}`, htmlBody: `<div dir="rtl"><h2>التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}</h2><img src="cid:monthlyReportImage" style="max-width:100%;"></div>`, imageData: imgData, imageName: `OSH_Report_${mStr}.jpg` }) });
+  await fetch(window.API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sendReportEmail', sessionToken: getModuleSessionToken(), subject: `التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}`, htmlBody: `<div dir="rtl"><h2>التقرير الشهري لقسم السلامة والصحة المهنية - ${mStr}</h2><img src="cid:monthlyReportImage" style="max-width:100%;"></div>`, imageData: imgData, imageName: `OSH_Report_${mStr}.jpg` }) });
   alert("✅ تم إرسال التقرير بالإيميل بنجاح!");
 }
 
