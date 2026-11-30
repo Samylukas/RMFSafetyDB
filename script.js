@@ -21,7 +21,7 @@ window.safeExternalUrl = function (url) {
 };
 
 window.getRmfSessionToken = function () {
-  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+  try { return sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist') || ''; } catch (e) { return ''; }
 };
 
 window.appendRmfTokenToUrl = function (baseUrl) {
@@ -444,7 +444,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLoginUserDropdown();
   fetchPublicLoginUsers();
   try {
-    const savedSess = sessionStorage.getItem('rmf_user');
+    const savedSess = sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist');
     const savedTok = window.getRmfSessionToken();
     if (savedSess && savedTok) {
       const uObj = JSON.parse(savedSess);
@@ -494,7 +494,7 @@ function isCurrentUserAdmin() {
 function getCurrentActorName() {
   if (currentLoggedInUser && currentLoggedInUser.Username) return currentLoggedInUser.Username;
   try {
-    const u = JSON.parse(sessionStorage.getItem('rmf_user') || 'null');
+    const u = JSON.parse(sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist') || 'null');
     if (u && u.Username) return u.Username;
   } catch (e) {}
   return 'Admin';
@@ -599,6 +599,8 @@ async function login() {
       try {
         sessionStorage.setItem('rmf_user', JSON.stringify(foundUser));
         sessionStorage.setItem('rmf_session_token', data.sessionToken);
+        localStorage.setItem('rmf_user_persist', JSON.stringify(foundUser));
+        localStorage.setItem('rmf_session_token_persist', data.sessionToken);
         localStorage.removeItem('rmf_users_cache');
       } catch (e) {}
 
@@ -660,6 +662,8 @@ function logout() {
   try {
     sessionStorage.removeItem('rmf_user');
     sessionStorage.removeItem('rmf_session_token');
+    localStorage.removeItem('rmf_user_persist');
+    localStorage.removeItem('rmf_session_token_persist');
   } catch (e) {}
   document.querySelectorAll('.content-area').forEach(el => el.style.display = 'none');
   const hdr = document.getElementById('app-header');
@@ -841,17 +845,20 @@ function safePost(payload, btn, msgEl, successMsg, callback) {
 
 function loadAppDataInit() {
   try {
-    const cInc = localStorage.getItem('rmf_incidents');
-    if (cInc) {
-      const p = JSON.parse(cInc);
-      if (Array.isArray(p) && p.length > 0) {
-        globalIncidents = p;
-        window.globalIncidents = p;
-        sortIncidentsByDate();
-        renderSavedIncidents();
-        updateIncidentNavCounter();
-      }
-    }
+    const cSurveys = JSON.parse(localStorage.getItem('rmf_surveys') || '[]');
+    if (Array.isArray(cSurveys) && cSurveys.length > 0) { globalSurveys = cSurveys; sortSurveysByDate(); updateSurveyNavCounter(); }
+    const cDaily = JSON.parse(localStorage.getItem('rmf_daily_inspections') || '[]');
+    if (Array.isArray(cDaily) && cDaily.length > 0) { globalDailyInspections = cDaily; sortDailyInspectionsByDate(); renderSavedDaily(); updateDailyNavCounter(); }
+    const cInc = JSON.parse(localStorage.getItem('rmf_incidents') || '[]');
+    if (Array.isArray(cInc) && cInc.length > 0) { globalIncidents = cInc; window.globalIncidents = cInc; sortIncidentsByDate(); renderSavedIncidents(); updateIncidentNavCounter(); }
+    const cFod = JSON.parse(localStorage.getItem('rmf_fod') || '[]');
+    if (Array.isArray(cFod) && cFod.length > 0) globalFod = cFod;
+    const cDir = JSON.parse(localStorage.getItem('rmf_phone_directory_cache') || '[]');
+    if (Array.isArray(cDir) && cDir.length > 0) window.globalDirectoryData = cDir;
+    const cCdD = JSON.parse(localStorage.getItem('rmf_cd_daily') || '[]');
+    if (Array.isArray(cCdD) && cCdD.length > 0) { globalCivilDefenseDaily = cCdD; sortCdDailyByDate(); }
+    const cCdM = JSON.parse(localStorage.getItem('rmf_cd_monthly') || '{}');
+    if (cCdM && typeof cCdM === 'object') globalCivilDefenseMonthly = cCdM;
     const cQ = localStorage.getItem('rmf_quarterly_docs');
     if (cQ) globalQuarterlyDocs = JSON.parse(cQ);
   } catch (e) {}
@@ -1013,22 +1020,147 @@ function populateFilterSelect(elId, dataArray, key1, key2) {
   });
 }
 
-function openFlightSchedule() {
-  openSection('flight-schedule-section');
-  loadFlightScheduleData();
+// =============================================================================
+// محرك جدول الرحلات الذكي (Offline IndexedDB Cache + البحث برقم الرحلة والمطار + تكبير سلس)
+// =============================================================================
+const RMF_IDB_NAME = 'RMF_Safety_Offline_DB';
+const RMF_IDB_STORE = 'offline_kv';
+
+function rmfIdbSet(key, val) {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(RMF_IDB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(RMF_IDB_STORE)) db.createObjectStore(RMF_IDB_STORE);
+      };
+      req.onsuccess = (e) => {
+        try {
+          const db = e.target.result;
+          const tx = db.transaction(RMF_IDB_STORE, 'readwrite');
+          tx.objectStore(RMF_IDB_STORE).put(val, key);
+          tx.oncomplete = () => { db.close(); resolve(true); };
+          tx.onerror = () => { db.close(); resolve(false); };
+        } catch (err) { resolve(false); }
+      };
+      req.onerror = () => resolve(false);
+    } catch (e) { resolve(false); }
+  });
 }
 
-async function loadFlightScheduleData() {
+function rmfIdbGet(key) {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(RMF_IDB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(RMF_IDB_STORE)) db.createObjectStore(RMF_IDB_STORE);
+      };
+      req.onsuccess = (e) => {
+        try {
+          const db = e.target.result;
+          const tx = db.transaction(RMF_IDB_STORE, 'readonly');
+          const g = tx.objectStore(RMF_IDB_STORE).get(key);
+          g.onsuccess = () => { db.close(); resolve(g.result || null); };
+          g.onerror = () => { db.close(); resolve(null); };
+        } catch (err) { resolve(null); }
+      };
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+
+window.currentScheduleLang = 'arabic';
+window.scheduleSearchIndex = []; // Extracted rows & coordinates across Arabic & English docs
+window.schedulePageMeta = {};    // pageNum -> { wrapperEl, highlightCanvas, vpWidth, vpHeight }
+
+function openFlightSchedule() {
+  openSection('flight-schedule-section');
+  loadFlightScheduleData(false);
+}
+
+function renderScheduleHeaderBanner(data, activeDoc, isFromCache, isOfflineFallback) {
+  const info = document.getElementById('schedule-info');
+  if (!info || !activeDoc) return;
+  const fileDate = data.date ? new Date(data.date).toLocaleString('ar-EG') : '-';
+  const savedAtStr = data.cachedAt ? new Date(data.cachedAt).toLocaleString('ar-EG') : fileDate;
+
+  let statusBadge = isOfflineFallback
+    ? `<span style="display:inline-block;background:#fff3cd;color:#856404;border:1px solid #ffeeba;padding:3px 10px;border-radius:12px;font-size:0.8rem;font-weight:bold;margin-bottom:6px;"><i class="fa-solid fa-wifi-slash"></i> وضع عدم الاتصال (Offline Cache) — آخر نسخة محفوظة: ${window.escapeHtml(savedAtStr)}</span><br>`
+    : (isFromCache
+        ? `<span style="display:inline-block;background:#e8f4fd;color:#003366;border:1px solid #b8daff;padding:3px 10px;border-radius:12px;font-size:0.8rem;font-weight:bold;margin-bottom:6px;"><i class="fa-solid fa-bolt"></i> تم العرض فوراً من ذاكرة الهاتف (جاري التحقق من التحديثات بالخلفية...)</span><br>`
+        : `<span style="display:inline-block;background:#d4edda;color:#155724;border:1px solid #c3e6cb;padding:3px 10px;border-radius:12px;font-size:0.8rem;font-weight:bold;margin-bottom:6px;"><i class="fa-solid fa-cloud-check"></i> محدّث ومحفوظ للعمل بدون إنترنت</span><br>`);
+
+  let toggleBtns = '';
+  if (window.currentScheduleData.arabic && window.currentScheduleData.english) {
+    const arBg = window.currentScheduleLang === 'arabic' ? '#003366' : '#6c757d';
+    const enBg = window.currentScheduleLang === 'english' ? '#003366' : '#6c757d';
+    toggleBtns = '<div style="margin-top:10px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">' +
+      `<button type="button" id="sch-btn-ar" onclick="switchScheduleLang('arabic')" style="background:${arBg}; color:#fff; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; font-weight:bold; font-family:Cairo,sans-serif;"><i class="fa-solid fa-language"></i> الجدول العربي</button>` +
+      `<button type="button" id="sch-btn-en" onclick="switchScheduleLang('english')" style="background:${enBg}; color:#fff; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; font-weight:bold; font-family:Cairo,sans-serif;"><i class="fa-solid fa-plane"></i> English Schedule</button>` +
+      '</div>';
+  }
+
+  let openExternalBtn = '<div style="margin-top:10px; text-align:center;">' +
+    '<button type="button" onclick="openPdfInExternalViewer()" style="background:#28a745; color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:bold; cursor:pointer; font-family:Cairo,sans-serif; font-size:0.9rem; box-shadow:0 3px 8px rgba(40,167,69,0.3);">' +
+    '<i class="fa-solid fa-file-arrow-down"></i> فتح في قارئ الهاتف / مشاركة PDF</button></div>';
+
+  info.innerHTML = statusBadge +
+    '<span style="font-size:0.85rem; color:#555;">اسم الملف: <b id="sch-active-filename">' + window.escapeHtml(activeDoc.fileName || 'Flight_Schedule.pdf') + '</b> | وقت الإرسال: ' + window.escapeHtml(fileDate) + '</span>' +
+    toggleBtns + openExternalBtn;
+
+  const searchWrap = document.getElementById('schedule-search-box-wrap');
+  if (searchWrap) searchWrap.style.display = 'block';
+}
+
+async function applySchedulePayload(data, isFromCache, isOfflineFallback) {
+  window.currentScheduleData.english = data.english || null;
+  window.currentScheduleData.arabic = data.arabic || null;
+  if (window.currentScheduleData.arabic) window.currentScheduleLang = 'arabic';
+  else if (window.currentScheduleData.english) window.currentScheduleLang = 'english';
+
+  const activeDoc = window.currentScheduleData[window.currentScheduleLang];
+  if (!activeDoc || !activeDoc.pdfBase64) return false;
+
+  renderScheduleHeaderBanner(data, activeDoc, isFromCache, isOfflineFallback);
+  const container = document.getElementById('pdf-viewer-container');
+  if (container) container.style.display = 'block';
+  await renderPdfSmart(activeDoc);
+  buildScheduleSearchIndexAllDocs();
+  return true;
+}
+
+async function loadFlightScheduleData(forceNetwork = false) {
   const info = document.getElementById('schedule-info');
   const container = document.getElementById('pdf-viewer-container');
-  const btn = (typeof event !== 'undefined' && event) ? event.target?.closest('button') : null;
+  const btn = document.getElementById('refreshScheduleBtn') || ((typeof event !== 'undefined' && event) ? event.target?.closest('button') : null);
+
+  // 1. استرجاع الجدول المخزن في ذاكرة الهاتف (IndexedDB) فوراً للعمل بدون إنترنت أو بدون انتظار
+  const cachedPayload = await rmfIdbGet('rmf_cached_flight_schedule_v1');
+  let displayedCached = false;
+
+  if (cachedPayload && (cachedPayload.arabic || cachedPayload.english) && !forceNetwork) {
+    displayedCached = await applySchedulePayload(cachedPayload, navigator.onLine !== false, navigator.onLine === false);
+    if (navigator.onLine === false) return;
+  }
+
+  if (navigator.onLine === false) {
+    if (cachedPayload && (cachedPayload.arabic || cachedPayload.english)) {
+      await applySchedulePayload(cachedPayload, false, true);
+    } else if (info) {
+      info.innerHTML = '⚠️ أنت غير متصل بالإنترنت حالياً، ولا يوجد جدول رحلات محفوظ مسبقاً في ذاكرة الهاتف. يرجى فتح الجدول مرة واحدة أثناء الاتصال بالإنترنت ليتم حفظه تلقائياً.';
+    }
+    return;
+  }
 
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري استدعاء الجدول...';
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري تحديث الجدول من الإيميل...';
   }
-  if (info) info.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري سحب أحدث ملف PDF من الإيميل...';
-  if (container) container.style.display = 'none';
+  if (!displayedCached) {
+    if (info) info.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري سحب أحدث ملف PDF لجدول الرحلات وحفظه في ذاكرة الهاتف...';
+    if (container) container.style.display = 'none';
+  }
 
   try {
     let res = await fetch(API_URL, {
@@ -1038,41 +1170,34 @@ async function loadFlightScheduleData() {
     });
     let data = await res.json();
 
-    if (data.status === "success") {
-      window.currentScheduleData.english = data.english || null;
-      window.currentScheduleData.arabic = data.arabic || null;
-      let activeDoc = window.currentScheduleData.arabic || window.currentScheduleData.english;
+    if (data && data.status === "success" && (data.arabic || data.english)) {
+      data.cachedAt = Date.now();
+      await rmfIdbSet('rmf_cached_flight_schedule_v1', data);
 
-      if (!activeDoc || !activeDoc.pdfBase64) {
-        if (info) info.innerHTML = '❌ تم العثور على الإيميل ولكن تعذر استخراج ملف PDF.';
-        return;
+      // إذا تغير الملف عن الكاش المعروض أو لم يكن معروضاً، نعيد الرسم؛ وإلا نحدث البانر فقط
+      const curArName = cachedPayload?.arabic?.fileName || '';
+      const newArName = data?.arabic?.fileName || '';
+      const curDate = String(cachedPayload?.date || '');
+      const newDate = String(data?.date || '');
+      if (!displayedCached || forceNetwork || curArName !== newArName || curDate !== newDate) {
+        await applySchedulePayload(data, false, false);
+      } else {
+        const activeDoc = window.currentScheduleData[window.currentScheduleLang];
+        renderScheduleHeaderBanner(data, activeDoc, false, false);
       }
-
-      let fileDate = new Date(data.date).toLocaleString('ar-EG');
-      let toggleBtns = '';
-      if (window.currentScheduleData.arabic && window.currentScheduleData.english) {
-        toggleBtns = '<div style="margin-top:10px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">' +
-          '<button type="button" id="sch-btn-ar" onclick="switchScheduleLang(\'arabic\')" style="background:#003366; color:#fff; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; font-weight:bold; font-family:Cairo,sans-serif;"><i class="fa-solid fa-language"></i> الجدول العربي</button>' +
-          '<button type="button" id="sch-btn-en" onclick="switchScheduleLang(\'english\')" style="background:#6c757d; color:#fff; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; font-weight:bold; font-family:Cairo,sans-serif;"><i class="fa-solid fa-plane"></i> English Schedule</button>' +
-          '</div>';
-      }
-
-      let openExternalBtn = '<div style="margin-top:10px; text-align:center;">' +
-        '<button type="button" onclick="openPdfInExternalViewer()" style="background:#28a745; color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:bold; cursor:pointer; font-family:Cairo,sans-serif; font-size:0.9rem; box-shadow:0 3px 8px rgba(40,167,69,0.3);">' +
-        '<i class="fa-solid fa-file-arrow-down"></i> فتح في قارئ الهاتف / تحميل PDF</button></div>';
-
-      if (info) {
-        info.innerHTML = '✅ تم سحب أحدث جدول بنجاح<br><span style="font-size:0.85rem; color:#555;">اسم الملف: <b id="sch-active-filename">' + activeDoc.fileName + '</b> | وقت الإرسال: ' + fileDate + '</span>' + toggleBtns + openExternalBtn;
-      }
-
-      if (container) container.style.display = 'block';
-      await renderPdfSmart(activeDoc);
-    } else {
-      if (info) info.innerHTML = '❌ عذراً: ' + data.message;
+    } else if (!displayedCached) {
+      if (info) info.innerHTML = '❌ عذراً: ' + window.escapeHtml(data?.message || 'تعذر جلب الجدول.');
     }
   } catch (err) {
     console.error(err);
-    if (info) info.innerHTML = '❌ حدث خطأ في الاتصال بخادم الإيميل.';
+    if (cachedPayload && !displayedCached) {
+      await applySchedulePayload(cachedPayload, false, true);
+    } else if (displayedCached) {
+      const activeDoc = window.currentScheduleData[window.currentScheduleLang];
+      renderScheduleHeaderBanner(cachedPayload, activeDoc, false, true);
+    } else if (info) {
+      info.innerHTML = '❌ تعذر الاتصال بالإنترنت ولا توجد نسخة محفوظة مسبقاً.';
+    }
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -1087,21 +1212,327 @@ async function switchScheduleLang(lang) {
   if (!targetDoc || !targetDoc.pdfBase64) {
     return alert(lang === 'arabic' ? 'النسخة العربية غير متوفرة في هذا الإيميل!' : 'النسخة الإنجليزية (RMF Weekly Schedule) غير متوفرة!');
   }
+  window.currentScheduleLang = lang;
   const btnAr = document.getElementById('sch-btn-ar');
   const btnEn = document.getElementById('sch-btn-en');
   const activeFileNameEl = document.getElementById('sch-active-filename');
   if (activeFileNameEl && targetDoc.fileName) activeFileNameEl.innerText = targetDoc.fileName;
   if (btnAr && btnEn) {
-    if (lang === 'arabic') {
-      btnAr.style.backgroundColor = '#003366';
-      btnEn.style.backgroundColor = '#6c757d';
-    } else {
-      btnEn.style.backgroundColor = '#003366';
-      btnAr.style.backgroundColor = '#6c757d';
-    }
+    btnAr.style.backgroundColor = lang === 'arabic' ? '#003366' : '#6c757d';
+    btnEn.style.backgroundColor = lang === 'english' ? '#003366' : '#6c757d';
   }
   await renderPdfSmart(targetDoc);
+  const qInp = document.getElementById('scheduleSearchInput');
+  if (qInp && qInp.value.trim()) searchFlightSchedule();
 }
+
+async function ensurePdfJsLoaded() {
+  const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
+  if (typeof pdfjsLib === 'undefined') {
+    await new Promise((resolve, reject) => {
+      let s = document.createElement('script');
+      s.src = PDFJS_CDN + '/pdf.min.js';
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + '/pdf.worker.min.js';
+  }
+  return PDFJS_CDN;
+}
+
+// قاموس ذكي للمطارات ورموز IATA لتسهيل البحث بالعربي أو الإنجليزي أو الكود (مثل FRA / فرانكفورت / CAI / القاهرة)
+const RMF_AIRPORT_ALIASES = [
+  ['cai', 'القاهرة', 'القاهره', 'cairo'],
+  ['fra', 'فرانكفورت', 'frankfurt'],
+  ['muc', 'ميونخ', 'ميونيخ', 'munich'],
+  ['dus', 'دوسلدورف', 'dusseldorf', 'düsseldorf'],
+  ['str', 'شتوتجارت', 'شتوتغارت', 'stuttgart'],
+  ['haj', 'هانوفر', 'hannover', 'hanover'],
+  ['ber', 'برلين', 'berlin'],
+  ['ham', 'هامبورج', 'هامبورغ', 'hamburg'],
+  ['cgn', 'كولون', 'كولن', 'cologne'],
+  ['lej', 'لايبزيج', 'لايبزيغ', 'leipzig'],
+  ['nue', 'نورمبرج', 'nuremberg'],
+  ['vie', 'فيينا', 'فينا', 'vienna'],
+  ['zrh', 'زيورخ', 'زيوريخ', 'zurich'],
+  ['gva', 'جنيف', 'geneva'],
+  ['bsl', 'بازل', 'basel'],
+  ['mxp', 'ميلانو', 'ميلان', 'milan', 'malpensa'],
+  ['bgy', 'بيرجامو', 'برجامو', 'bergamo'],
+  ['fco', 'روما', 'rome'],
+  ['vrn', 'فيرونا', 'verona'],
+  ['blq', 'بولونيا', 'bologna'],
+  ['nap', 'نابولي', 'naples'],
+  ['bari', 'bri', 'باري'],
+  ['prg', 'براج', 'براغ', 'prague'],
+  ['brq', 'برنو', 'brno'],
+  ['osr', 'اوسترافا', 'أوسترافا', 'ostrava'],
+  ['waw', 'وارسو', 'warsaw'],
+  ['ktw', 'كاتوفيتشي', 'كاتوفيتش', 'katowice'],
+  ['poz', 'بوزنان', 'poznan'],
+  ['wro', 'فروتسواف', 'wroclaw'],
+  ['gdn', 'جدانسك', 'gdansk'],
+  ['ams', 'امستردام', 'أمستردام', 'amsterdam'],
+  ['bru', 'بروكسل', 'brussels'],
+  ['lux', 'لوكسمبورج', 'لوكسمبورغ', 'luxembourg'],
+  ['cdg', 'ory', 'باريس', 'paris'],
+  ['lgw', 'lhr', 'stn', 'ltw', 'man', 'bhx', 'لندن', 'مانشستر', 'برمنجهام', 'london', 'manchester'],
+  ['bts', 'براتيسلافا', 'bratislava'],
+  ['bud', 'بودابست', 'budapest'],
+  ['otp', 'بوخارست', 'bucharest'],
+  ['hrg', 'الغردقة', 'الغردقه', 'hurghada'],
+  ['ssh', 'شرم الشيخ', 'شرم', 'sharm'],
+  ['lxr', 'الأقصر', 'الاقصر', 'luxor'],
+  ['asw', 'أسوان', 'اسوان', 'aswan'],
+  ['spn', 'سفنكس', 'spx', 'sphinx']
+];
+
+function normalizeSearchToken(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\u064B-\u065F\u0640]/g, '')
+    .trim();
+}
+
+function expandSearchAliases(query) {
+  const norm = normalizeSearchToken(query);
+  const compact = norm.replace(/\s+/g, '');
+  const terms = new Set([norm, compact]);
+  for (const grp of RMF_AIRPORT_ALIASES) {
+    const normGrp = grp.map(normalizeSearchToken);
+    if (normGrp.some(alias => alias === norm || (norm.length >= 3 && alias.includes(norm)))) {
+      normGrp.forEach(a => { terms.add(a); terms.add(a.replace(/\s+/g, '')); });
+    }
+  }
+  return Array.from(terms).filter(Boolean);
+}
+
+async function extractScheduleLinesFromDoc(docObj, langKey) {
+  if (!docObj || !docObj.pdfBase64) return [];
+  try {
+    const PDFJS_CDN = await ensurePdfJsLoaded();
+    const binaryStr = atob(docObj.pdfBase64);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+
+    const pdf = await pdfjsLib.getDocument({
+      data: bytes,
+      cMapUrl: PDFJS_CDN + '/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: PDFJS_CDN + '/standard_fonts/'
+    }).promise;
+
+    const extractedRows = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const vp = page.getViewport({ scale: 1 });
+      const textContent = await page.getTextContent();
+      const rawItems = [];
+
+      for (const it of (textContent.items || [])) {
+        const s = String(it.str || '').trim();
+        if (!s) continue;
+        const [vx, vy] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+        rawItems.push({
+          str: s,
+          x: vx,
+          y: vy,
+          w: Math.abs(it.width || 20),
+          h: Math.max(10, Math.abs(it.height || 12))
+        });
+      }
+
+      // تجميع الكلمات الواقعة في نفس السطر الأفقي داخل الجدول (تفاوت رأسي <= 6 نقاط)
+      rawItems.sort((a, b) => a.y - b.y);
+      const rowBuckets = [];
+      for (const item of rawItems) {
+        let bucket = rowBuckets.find(b => Math.abs(b.y - item.y) <= 5.5);
+        if (!bucket) {
+          bucket = { y: item.y, minY: item.y - item.h, maxY: item.y + 4, items: [] };
+          rowBuckets.push(bucket);
+        }
+        bucket.minY = Math.min(bucket.minY, item.y - item.h);
+        bucket.maxY = Math.max(bucket.maxY, item.y + 4);
+        bucket.items.push(item);
+      }
+
+      for (const b of rowBuckets) {
+        // ترتيب الكلمات من اليسار لليمين ومن اليمين لليسار لدعم البحث في الجداول العربية والإنجليزية معاً
+        const ltrSorted = [...b.items].sort((a, c) => a.x - c.x);
+        const rtlSorted = [...b.items].sort((a, c) => c.x - a.x);
+        const ltrLine = ltrSorted.map(x => x.str).join(' | ');
+        const rtlLine = rtlSorted.map(x => x.str).join(' | ');
+        const hasArabic = /[\u0600-\u06FF]/.test(ltrLine);
+        const displayLine = hasArabic ? rtlLine : ltrLine;
+        const searchBlob = normalizeSearchToken(ltrLine + ' ' + rtlLine);
+        const compactBlob = searchBlob.replace(/[\s|\-\/]+/g, '');
+
+        if (displayLine.replace(/[|\s]/g, '').length < 3) continue;
+        extractedRows.push({
+          lang: langKey,
+          page: p,
+          yRatioTop: Math.max(0, (b.minY - 4) / vp.height),
+          yRatioHeight: Math.min(1, (b.maxY - b.minY + 10) / vp.height),
+          displayText: displayLine,
+          searchBlob: searchBlob,
+          compactBlob: compactBlob
+        });
+      }
+    }
+    return extractedRows;
+  } catch (e) {
+    console.warn('Schedule text index error:', e);
+    return [];
+  }
+}
+
+async function buildScheduleSearchIndexAllDocs() {
+  const allRows = [];
+  if (window.currentScheduleData?.arabic) {
+    const arRows = await extractScheduleLinesFromDoc(window.currentScheduleData.arabic, 'arabic');
+    allRows.push(...arRows);
+  }
+  if (window.currentScheduleData?.english) {
+    const enRows = await extractScheduleLinesFromDoc(window.currentScheduleData.english, 'english');
+    allRows.push(...enRows);
+  }
+  window.scheduleSearchIndex = allRows;
+  const qInp = document.getElementById('scheduleSearchInput');
+  if (qInp && qInp.value.trim()) searchFlightSchedule();
+}
+
+window.clearScheduleHighlights = function () {
+  Object.values(window.schedulePageMeta || {}).forEach(meta => {
+    if (meta && meta.highlightCanvas) {
+      const ctx = meta.highlightCanvas.getContext('2d');
+      ctx.clearRect(0, 0, meta.highlightCanvas.width, meta.highlightCanvas.height);
+    }
+  });
+};
+
+window.jumpToScheduleRow = async function (idx) {
+  const row = (window.lastScheduleFilteredRows || [])[idx];
+  if (!row) return;
+  if (row.lang !== window.currentScheduleLang && window.currentScheduleData[row.lang]) {
+    await switchScheduleLang(row.lang);
+  }
+  window.clearScheduleHighlights();
+  const meta = (window.schedulePageMeta || {})[row.page];
+  const scrollVp = document.getElementById('pdf-scroll-viewport');
+  if (meta && meta.highlightCanvas) {
+    const hc = meta.highlightCanvas;
+    const ctx = hc.getContext('2d');
+    const y = row.yRatioTop * hc.height;
+    const h = Math.max(24, row.yRatioHeight * hc.height);
+    ctx.fillStyle = 'rgba(255, 215, 0, 0.38)';
+    ctx.fillRect(0, y, hc.width, h);
+    ctx.strokeStyle = '#dc3545';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, y, hc.width - 8, h);
+
+    if (scrollVp && meta.wrapperEl) {
+      const targetTop = meta.wrapperEl.offsetTop + (meta.wrapperEl.offsetHeight * row.yRatioTop) - 70;
+      scrollVp.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    } else if (meta.wrapperEl) {
+      meta.wrapperEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  } else {
+    // على الكمبيوتر عند العرض داخل iframe
+    const container = document.getElementById('pdf-viewer-container');
+    if (container) container.scrollIntoView({ behavior: 'smooth' });
+  }
+};
+
+window.searchFlightSchedule = function () {
+  const inp = document.getElementById('scheduleSearchInput');
+  const clrBtn = document.getElementById('clearScheduleSearchBtn');
+  const resBox = document.getElementById('schedule-search-results');
+  if (!inp || !resBox) return;
+
+  const rawQ = inp.value.trim();
+  if (clrBtn) clrBtn.style.display = rawQ ? 'block' : 'none';
+
+  if (!rawQ) {
+    resBox.style.display = 'none';
+    resBox.innerHTML = '';
+    window.clearScheduleHighlights();
+    return;
+  }
+
+  const expandedTerms = expandSearchAliases(rawQ);
+  const matches = (window.scheduleSearchIndex || []).filter(r => {
+    return expandedTerms.some(term => {
+      const cleanTerm = term.replace(/[\s|\-\/]+/g, '');
+      return r.searchBlob.includes(term) || (cleanTerm.length >= 2 && r.compactBlob.includes(cleanTerm));
+    });
+  });
+
+  // تفضيل نتائج اللغة المعروضة حالياً أولاً ثم اللغة الأخرى
+  matches.sort((a, b) => {
+    const aCur = a.lang === window.currentScheduleLang ? 0 : 1;
+    const bCur = b.lang === window.currentScheduleLang ? 0 : 1;
+    return aCur - bCur || a.page - b.page || a.yRatioTop - b.yRatioTop;
+  });
+
+  window.lastScheduleFilteredRows = matches.slice(0, 40);
+  resBox.style.display = 'block';
+
+  if (matches.length === 0) {
+    window.clearScheduleHighlights();
+    resBox.innerHTML = `<div style="padding:12px;text-align:center;color:#dc3545;font-weight:bold;font-size:0.9rem;"><i class="fa-solid fa-circle-exclamation"></i> لا توجد رحلات مطابقة لـ (${window.escapeHtml(rawQ)}) في الجدول الحالي.</div>`;
+    return;
+  }
+
+  // تظليل كل الصفوف المطابقة في الصفحة الحالية تلقائياً على الموبايل
+  window.clearScheduleHighlights();
+  matches.filter(m => m.lang === window.currentScheduleLang).forEach(m => {
+    const meta = (window.schedulePageMeta || {})[m.page];
+    if (meta && meta.highlightCanvas) {
+      const hc = meta.highlightCanvas;
+      const ctx = hc.getContext('2d');
+      const y = m.yRatioTop * hc.height;
+      const h = Math.max(22, m.yRatioHeight * hc.height);
+      ctx.fillStyle = 'rgba(255, 235, 59, 0.36)';
+      ctx.fillRect(0, y, hc.width, h);
+      ctx.strokeStyle = '#e67e22';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(4, y, hc.width - 8, h);
+    }
+  });
+
+  let html = `<div style="background:#003366;color:#fff;padding:7px 12px;font-size:0.85rem;font-weight:bold;display:flex;justify-content:space-between;align-items:center;">
+    <span><i class="fa-solid fa-plane-circle-check"></i> نتائج البحث المطابقة (${matches.length}) — اضغط على الرحلة للانتقال إليها بالجدول:</span>
+  </div><div style="max-height:220px;overflow-y:auto;">`;
+
+  window.lastScheduleFilteredRows.forEach((m, idx) => {
+    const badgeTxt = m.lang === 'arabic' ? 'الجدول العربي' : 'English';
+    const badgeBg = m.lang === 'arabic' ? '#003366' : '#17a2b8';
+    const dirAttr = /[\u0600-\u06FF]/.test(m.displayText) ? 'rtl' : 'ltr';
+    html += `
+      <div onclick="jumpToScheduleRow(${idx})" style="padding:9px 12px;border-bottom:1px solid #e2e8f0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;transition:background 0.15s;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#fff'">
+        <div dir="${dirAttr}" style="flex:1;font-size:0.85rem;font-weight:700;color:#1e293b;line-height:1.45;text-align:${dirAttr === 'rtl' ? 'right' : 'left'};">${window.escapeHtml(m.displayText)}</div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0;">
+          <span style="background:${badgeBg};color:#fff;padding:2px 8px;border-radius:10px;font-size:0.7rem;font-weight:bold;white-space:nowrap;">${badgeTxt} - ص ${m.page}</span>
+          <span style="color:#28a745;font-size:0.74rem;font-weight:bold;"><i class="fa-solid fa-location-crosshairs"></i> عرض بالجدول</span>
+        </div>
+      </div>
+    `;
+  });
+  html += '</div>';
+  resBox.innerHTML = html;
+};
+
+window.clearScheduleSearch = function () {
+  const inp = document.getElementById('scheduleSearchInput');
+  if (inp) { inp.value = ''; inp.focus(); }
+  window.searchFlightSchedule();
+};
 
 window.currentScheduleZoom = 100;
 window.isScheduleFullscreen = false;
@@ -1111,12 +1542,8 @@ window.applyScheduleZoom = function (newZoom) {
   window.currentScheduleZoom = clamped;
   const track = document.getElementById('pdf-pages-track');
   const lbl = document.getElementById('pdf-zoom-label');
-  if (track) {
-    track.style.width = clamped + '%';
-  }
-  if (lbl) {
-    lbl.innerText = clamped + '%';
-  }
+  if (track) track.style.width = clamped + '%';
+  if (lbl) lbl.innerText = clamped + '%';
 };
 
 window.changeScheduleZoom = function (delta) {
@@ -1190,15 +1617,15 @@ function bindScheduleTouchZoom(viewportEl) {
 
 async function renderPdfSmart(targetDoc) {
   window.currentActiveDoc = targetDoc;
+  window.schedulePageMeta = {};
   const container = document.getElementById('pdf-viewer-container');
   const iframe = document.getElementById('schedule-iframe');
   const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.isMobileAppOrDevice();
 
   const binaryStr = atob(targetDoc.pdfBase64);
   const byteNumbers = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) {
-    byteNumbers[i] = binaryStr.charCodeAt(i);
-  }
+  for (let i = 0; i < binaryStr.length; i++) byteNumbers[i] = binaryStr.charCodeAt(i);
+
   if (window.currentPdfBlobUrl) {
     try { URL.revokeObjectURL(window.currentPdfBlobUrl); } catch (e) {}
   }
@@ -1256,20 +1683,7 @@ async function renderPdfSmart(targetDoc) {
     bindScheduleTouchZoom(scrollVp);
 
     try {
-      const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
-      if (typeof pdfjsLib === 'undefined') {
-        await new Promise((resolve, reject) => {
-          let s = document.createElement('script');
-          s.src = PDFJS_CDN + '/pdf.min.js';
-          s.onload = resolve;
-          s.onerror = reject;
-          document.head.appendChild(s);
-        });
-      }
-      if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + '/pdf.worker.min.js';
-      }
-
+      const PDFJS_CDN = await ensurePdfJsLoaded();
       const pdf = await pdfjsLib.getDocument({
         data: byteNumbers,
         cMapUrl: PDFJS_CDN + '/cmaps/',
@@ -1284,13 +1698,32 @@ async function renderPdfSmart(targetDoc) {
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
         const viewport = page.getViewport({ scale: renderScale });
+
+        const pageWrap = document.createElement('div');
+        pageWrap.style.cssText = 'position:relative;width:100%;margin:0 auto 12px auto;border-radius:6px;overflow:hidden;box-shadow:0 3px 12px rgba(0,0,0,0.35);background:#ffffff;direction:ltr;';
+
         const canvas = document.createElement('canvas');
-        // إجبار اتجاه الرسم على LTR لمنع تكسير وانعكاس الحروف العربية والإنجليزية داخل صفحة RTL
         canvas.setAttribute('dir', 'ltr');
-        canvas.style.cssText = 'display:block;width:100%;height:auto;margin:0 auto 12px auto;border-radius:6px;background:#ffffff;direction:ltr;box-shadow:0 3px 12px rgba(0,0,0,0.35);';
+        canvas.style.cssText = 'display:block;width:100%;height:auto;background:#ffffff;direction:ltr;';
         canvas.width = viewport.width;
         canvas.height = viewport.height;
-        pagesTrack.appendChild(canvas);
+
+        const hlCanvas = document.createElement('canvas');
+        hlCanvas.setAttribute('dir', 'ltr');
+        hlCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;direction:ltr;';
+        hlCanvas.width = viewport.width;
+        hlCanvas.height = viewport.height;
+
+        pageWrap.appendChild(canvas);
+        pageWrap.appendChild(hlCanvas);
+        pagesTrack.appendChild(pageWrap);
+
+        window.schedulePageMeta[pageNum] = {
+          wrapperEl: pageWrap,
+          highlightCanvas: hlCanvas,
+          vpWidth: viewport.width,
+          vpHeight: viewport.height
+        };
 
         const ctx = canvas.getContext('2d', { alpha: false });
         ctx.direction = 'ltr';
@@ -1314,7 +1747,6 @@ async function openPdfInExternalViewer() {
   const fname = window.currentPdfFileName || window.currentActiveDoc.fileName || 'Flight_Schedule.pdf';
   await window.rmfExportPdfBytes(byteNumbers, fname, 'جدول الرحلات اليومي (PDF)');
 }
-
 
 function populateSpiYears() {
   const years = [2025, 2026, 2027, 2028, 2029, 2030];

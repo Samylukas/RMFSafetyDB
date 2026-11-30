@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="app-icon-512.png">
   <link rel="apple-touch-icon" sizes="180x180" href="app-icon-180.png">
   <link rel="apple-touch-icon" href="wmremove-transformed-removebg-preview.png">
-  <link rel="manifest" href="manifest.json?v=2026.19">
+  <link rel="manifest" href="manifest.json?v=2026.20">
   <meta name="theme-color" content="#003366">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,7 +24,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
-  <link rel="stylesheet" href="style.css?v=2026.19">
+  <link rel="stylesheet" href="style.css?v=2026.20">
   <script defer src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
@@ -887,10 +887,19 @@
     <button class="back-btn" onclick="goBackToDashboard()" style="font-family: 'Cairo', sans-serif;"><i class="fa-solid fa-arrow-right"></i> رجوع للوحة الرئيسية</button>
     <h1 class="section-main-title" style="color: #003366; font-family: 'Cairo', sans-serif; font-weight: 900; margin-bottom: 5px;">جدول الرحلات اليومي</h1>
     <p id="schedule-info" class="section-sub-title" style="font-family: 'Cairo', sans-serif; color: #444; margin-bottom: 15px;">جاري البحث عن أحدث جدول في الإيميل...</p>
-    <div style="text-align: center; margin-bottom: 15px;">
-        <button type="button" class="submit-btn" onclick="loadFlightScheduleData()" style="background: #003366; font-family: 'Cairo', sans-serif; font-weight: 700; width: 100%; max-width: 100%; border-radius: 8px; padding: 12px; font-size: 1rem; box-shadow: 0 4px 10px rgba(0, 51, 102, 0.2);">
+    <div style="text-align: center; margin-bottom: 12px;">
+        <button type="button" id="refreshScheduleBtn" class="submit-btn" onclick="loadFlightScheduleData(true)" style="background: #003366; font-family: 'Cairo', sans-serif; font-weight: 700; width: 100%; max-width: 100%; border-radius: 8px; padding: 12px; font-size: 1rem; box-shadow: 0 4px 10px rgba(0, 51, 102, 0.2);">
             <i class="fa-solid fa-rotate-right"></i> تحديث الجدول الآن
         </button>
+    </div>
+    <!-- شريط البحث الذكي في جدول الرحلات برقم الرحلة أو المطار أو شركة الطيران -->
+    <div id="schedule-search-box-wrap" style="display:none; margin-bottom: 14px; background: #fff; padding: 12px; border-radius: 10px; border: 1.5px solid #003366; box-shadow: 0 3px 12px rgba(0,51,102,0.08);">
+        <div style="position: relative; width: 100%;">
+            <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #003366; font-size: 1rem;"></i>
+            <input type="text" id="scheduleSearchInput" oninput="searchFlightSchedule()" placeholder="ابحث برقم الرحلة (مثل MS 184 / X3 6642) أو المطار (القاهرة / FRA / MUC / وارسو)..." style="width: 100%; padding: 10px 38px 10px 36px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-family: 'Cairo', sans-serif; font-size: 0.92rem; font-weight: 700; color: #003366; box-sizing: border-box;">
+            <button type="button" id="clearScheduleSearchBtn" onclick="clearScheduleSearch()" title="مسح البحث" style="display:none; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); background: #eee; border: none; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; color: #555; font-weight: bold;">&times;</button>
+        </div>
+        <div id="schedule-search-results" style="display:none; margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden;"></div>
     </div>
     <div id="pdf-viewer-container" style="width: 100%; height: 75vh; border: 2px solid #003366; border-radius: 8px; overflow: hidden; display: none;">
         <iframe id="schedule-iframe" src="" style="width: 100%; height: 100%; border: none;"></iframe>
@@ -898,13 +907,13 @@
 </div>
 
 
-<script src="script.js?v=2026.19"></script>
+<script src="script.js?v=2026.20"></script>
 <script>
 // === INLINE osh.js ===
 
 function getModuleSessionToken() {
   if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
-  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+  try { return (sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist')) || ''; } catch (e) { return ''; }
 }
 function appendModuleToken(url) {
   const t = getModuleSessionToken();
@@ -1009,7 +1018,7 @@ let oshDailyChart = null;
 document.addEventListener('DOMContentLoaded', () => {
   // Check auth session
   try {
-    const uStr = sessionStorage.getItem('rmf_user');
+    const uStr = (sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist'));
     if (uStr) {
       const u = JSON.parse(uStr);
       const r = (u.Role || '').toLowerCase();
@@ -1043,7 +1052,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function getOshActorName() {
   try {
-    const u = JSON.parse(sessionStorage.getItem('rmf_user') || 'null');
+    const u = JSON.parse((sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist')) || 'null');
     if (u && u.Username) return u.Username;
   } catch (e) {}
   return document.getElementById('oshDailyInspector')?.value?.trim() || 'OSH Officer';
@@ -1051,7 +1060,7 @@ function getOshActorName() {
 
 function initOshSection() {
   try {
-    const uObj = (typeof currentLoggedInUser !== 'undefined' && currentLoggedInUser) ? currentLoggedInUser : JSON.parse(sessionStorage.getItem('rmf_user') || 'null');
+    const uObj = (typeof currentLoggedInUser !== 'undefined' && currentLoggedInUser) ? currentLoggedInUser : JSON.parse((sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist')) || 'null');
     const r = (uObj && uObj.Role ? uObj.Role : '').toLowerCase();
     const backBtn = document.getElementById('oshBackMainBtn');
     if (backBtn) backBtn.style.display = r.includes('admin') ? 'inline-flex' : 'none';
@@ -1790,7 +1799,7 @@ window.sendOshMonthlyEmail = sendOshMonthlyEmail;
 
 function getModuleSessionToken() {
   if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
-  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+  try { return (sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist')) || ''; } catch (e) { return ''; }
 }
 function appendModuleToken(url) {
   const t = getModuleSessionToken();
@@ -1856,7 +1865,7 @@ let envChartLocInstance = null;
 
 document.addEventListener('DOMContentLoaded', () => {
   try {
-    const uStr = sessionStorage.getItem('rmf_user');
+    const uStr = (sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist'));
     if (uStr) {
       const u = JSON.parse(uStr);
       const r = (u.Role || '').toLowerCase();
@@ -1890,7 +1899,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function getEnvActorName() {
   try {
-    const u = JSON.parse(sessionStorage.getItem('rmf_user') || 'null');
+    const u = JSON.parse((sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist')) || 'null');
     if (u && u.Username) return u.Username;
   } catch (e) {}
   return document.getElementById('envDailyInspector')?.value?.trim() || 'ENV Officer';
@@ -1898,7 +1907,7 @@ function getEnvActorName() {
 
 function initEnvSection() {
   try {
-    const uObj = (typeof currentLoggedInUser !== 'undefined' && currentLoggedInUser) ? currentLoggedInUser : JSON.parse(sessionStorage.getItem('rmf_user') || 'null');
+    const uObj = (typeof currentLoggedInUser !== 'undefined' && currentLoggedInUser) ? currentLoggedInUser : JSON.parse((sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist')) || 'null');
     const r = (uObj && uObj.Role ? uObj.Role : '').toLowerCase();
     const backBtn = document.getElementById('envBackMainBtn');
     if (backBtn) backBtn.style.display = r.includes('admin') ? 'inline-flex' : 'none';
@@ -2685,7 +2694,7 @@ window.sendEnvMonthlyEmail = sendEnvMonthlyEmail;
 
 function getModuleSessionToken() {
   if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
-  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+  try { return (sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist')) || ''; } catch (e) { return ''; }
 }
 function appendModuleToken(url) {
   const t = getModuleSessionToken();
@@ -4168,7 +4177,7 @@ if (document.readyState !== 'loading') {
 
 function getModuleSessionToken() {
   if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
-  try { return sessionStorage.getItem('rmf_session_token') || ''; } catch (e) { return ''; }
+  try { return (sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist')) || ''; } catch (e) { return ''; }
 }
 function appendModuleToken(url) {
   const t = getModuleSessionToken();
@@ -4196,7 +4205,7 @@ function getSessionUserObj() {
     return currentLoggedInUser;
   }
   try {
-    const s = sessionStorage.getItem("rmf_user");
+    const s = (sessionStorage.getItem("rmf_user") || localStorage.getItem("rmf_user_persist"));
     return s ? JSON.parse(s) : null;
   } catch (e) {
     return null;
@@ -4679,6 +4688,11 @@ window.deleteRecord = async function (id) {
 
 </script>
 <script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function() {
+      navigator.serviceWorker.register('./sw.js?v=2026.20').catch(function(){});
+    });
+  }
   setTimeout(function(){
     var sp = document.getElementById('video-splash-screen');
     if(sp && sp.style.display !== 'none'){
@@ -4690,13 +4704,6 @@ window.deleteRecord = async function (id) {
       }, 700);
     }
   }, 10000);
-</script>
-<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function() {
-      navigator.serviceWorker.register('./sw.js?v=2026.19').catch(function(){});
-    });
-  }
 </script>
 </body>
 </html>
