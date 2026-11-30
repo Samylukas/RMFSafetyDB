@@ -1,20 +1,39 @@
 {
-  "name": "إدارة السلامة والمطابقة",
-  "short_name": "Safety MS",
+  "name": "إدارة السلامة والمطابقة - مطار مرسى علم الدولي",
+  "short_name": "RMF Safety",
+  "description": "نظام الإدارة العامة للسلامة والمطابقة بمطار مرسى علم الدولي",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f7f6",
-  "theme_color": "#004080",
+  "orientation": "any",
+  "background_color": "#0b1320",
+  "theme_color": "#003366",
+  "dir": "rtl",
+  "lang": "ar",
   "icons": [
     {
       "src": "wmremove-transformed-removebg-preview.png",
-      "sizes": "192x192",
-      "type": "image/png"
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "wmremove-transformed-removebg-preview.png",
+      "src": "app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app-icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
