@@ -742,23 +742,19 @@ function openSection(sId) {
 }
 
 function openOshSection() {
-  openSection('osh-section');
-  if (typeof initOshSection === 'function') initOshSection();
+  window.location.href = 'osh.html';
 }
 
 function openEnvSection() {
-  openSection('env-section');
-  if (typeof initEnvSection === 'function') initEnvSection();
+  window.location.href = 'env.html';
 }
 
 function openGeneralReportSection() {
-  openSection('general-report-section');
-  if (typeof initGeneralReportSection === 'function') initGeneralReportSection();
+  window.location.href = 'general-report.html';
 }
 
 function openDirectorySection() {
-  openSection('directory-section');
-  if (typeof initDirectorySection === 'function') initDirectorySection();
+  window.location.href = 'directory.html';
 }
 
 function openAdminSection(sId) {
@@ -1313,128 +1309,88 @@ function expandSearchAliases(query) {
   return Array.from(terms).filter(Boolean);
 }
 
-function parseArabicScheduleRowDetails(rtlTokens, currentDayDate) {
-  // دمج الرموز المتجاورة لتكوين حقل نظيف واستخراج الحقول المنظمة للجدول العربي
-  const joined = rtlTokens.map(t => t.str).join(' ');
-  const times = joined.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g) || [];
-  const datesInRow = joined.match(/\b\d{1,2}[\/\-\.]\d{1,2}(?:[\/\-\.]\d{2,4})?\b/g) || [];
+function detectArabicHeaderColumns(rowItems) {
+  // التعرف التلقائي على إحداثيات أعمدة الجدول العربي من صف العناوين في نفس الصفحة
+  const cols = {};
+  for (const it of rowItems) {
+    const t = normalizeSearchToken(it.str);
+    const cx = it.x + (it.w / 2);
+    if (t.includes('وصول') && t.includes('رحل')) cols.fltArr = cx;
+    else if (t.includes('سفر') && t.includes('رحل')) cols.fltDep = cx;
+    else if (t.includes('قادم')) cols.fromVia = cx;
+    else if (t.includes('متجه')) cols.viaTo = cx;
+    else if (t.includes('موعد') && t.includes('وصول')) cols.arrTime = cx;
+    else if (t.includes('موعد') && t.includes('سفر')) cols.depTime = cx;
+    else if (t.includes('جنس')) cols.nat = cx;
+    else if (t.includes('شرك') || t.includes('طيران')) cols.airline = cx;
+    else if (t.includes('وكيل')) cols.agent = cx;
+  }
+  return Object.keys(cols).length >= 5 ? cols : null;
+}
 
-  // استخراج رقم الرحلة أو تسجيل الطائرة الخاصة (مثل SM 191, MS 441, X3 6642, N700ME, MVJ89, PVT)
-  const fltMatches = [];
-  const fltRegex = /\b([A-Z]{2,3}\s?\d{2,4}(?:\/\d{1,4})?|[A-Z]\d{2,4}[A-Z]{1,2}|[A-Z]{2}-[A-Z0-9]{3,4}|MVJ\d+|PVT)\b/gi;
-  let fm;
-  while ((fm = fltRegex.exec(joined)) !== null) {
-    const val = fm[1].toUpperCase().trim();
-    if (!fltMatches.includes(val)) fltMatches.push(val);
+function parseArabicScheduleRowByColumns(cells, colMap, currentDayDate) {
+  const buckets = { fltArr: [], fltDep: [], fromVia: [], viaTo: [], arrTime: [], depTime: [], nat: [], airline: [], agent: [] };
+  if (colMap) {
+    const keys = Object.keys(colMap);
+    for (const c of cells) {
+      const cx = c.x + (c.w / 2);
+      let bestK = keys[0], bestDist = Infinity;
+      for (const k of keys) {
+        const d = Math.abs(cx - colMap[k]);
+        if (d < bestDist) { bestDist = d; bestK = k; }
+      }
+      if (buckets[bestK]) buckets[bestK].push(c.str);
+    }
   }
 
-  // استخراج المطارات والمدن من الرموز العربية (مع تجاهل كلمات النوع والجنسية والشركة)
-  const ignoreWords = new Set(['خاصه', 'خاصة', 'مصري', 'مصرى', 'اجنبي', 'أجنبي', 'سعودي', 'الماني', 'ألماني', 'ايطالي', 'إيطالي', 'بولندي', 'تشيكي', 'سويسري', 'انجليزي', 'فرنسي', 'ركاب', 'بدون', 'شارتر', 'منتظم', 'عارض', 'اسعاف', 'إسعاف', 'شحن', 'اير', 'إير', 'كايرو', 'مصر', 'للطيران', 'فلاي', 'طيران', 'النيل', 'العربية', 'نسما', 'الخدمات', 'البترولية', '--', '-', '—']);
-  const arabicPlaces = [];
-  for (const tok of rtlTokens) {
-    const clean = tok.str.replace(/[()|\-]/g, '').trim();
-    if (!clean || clean.length < 3) continue;
-    if (/^[\d:\.\-\/]+$/.test(clean)) continue;
-    if (/^[A-Za-z0-9\-\/]+$/.test(clean)) continue;
-    const normW = normalizeSearchToken(clean);
-    if (ignoreWords.has(clean) || ignoreWords.has(normW)) continue;
-    if (!arabicPlaces.includes(clean)) arabicPlaces.push(clean);
-  }
+  const cleanJoin = (arr) => arr.join(' ').replace(/\s+/g, ' ').trim();
+  const fltArr = cleanJoin(buckets.fltArr) || '-';
+  const fltDep = cleanJoin(buckets.fltDep) || '-';
+  const fromVia = cleanJoin(buckets.fromVia) || '-';
+  const viaTo = cleanJoin(buckets.viaTo) || '-';
+  const arrTime = cleanJoin(buckets.arrTime) || '--:--';
+  const depTime = cleanJoin(buckets.depTime) || '--:--';
+  const airline = cleanJoin(buckets.airline) || '-';
+  const agent = cleanJoin(buckets.agent) || '-';
 
-  const fromVal = arabicPlaces[0] || '-';
-  let viaVal = 'مباشر';
-  let toVal = '-';
-  if (arabicPlaces.length === 2) {
-    toVal = arabicPlaces[1];
-  } else if (arabicPlaces.length >= 3) {
-    viaVal = arabicPlaces[1];
-    toVal = arabicPlaces[2];
-  }
-
-  const arrTime = times[0] || '--:--';
-  const depTime = times.length > 1 ? times[1] : (times[0] || '--:--');
-  const fltStr = fltMatches.slice(0, 2).join(' / ') || '-';
-  const dateStr = datesInRow[0] || currentDayDate || 'حسب الجدول';
-
+  const hasValidFlight = (fltArr !== '-' || fltDep !== '-' || /\d{1,2}:\d{2}/.test(arrTime) || /\d{1,2}:\d{2}/.test(depTime));
   return {
-    isStructured: (fltMatches.length > 0 || times.length > 0) && arabicPlaces.length > 0,
-    date: dateStr,
-    flightNo: fltStr,
-    from: fromVal,
-    via: viaVal,
-    to: toVal,
-    arrTime: arrTime,
-    depTime: depTime
+    isStructured: !!colMap && hasValidFlight,
+    date: currentDayDate || 'حسب الجدول',
+    fltArr, fltDep, fromVia, viaTo, arrTime, depTime, airline, agent
   };
 }
 
 function parseEnglishScheduleRowDetails(ltrTokens, currentDayDate) {
   const joined = ltrTokens.map(t => t.str).join(' ');
   const times = joined.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g) || [];
-  const datesInRow = joined.match(/\b(?:\d{1,2}[\/\-\.]\d{1,2}(?:[\/\-\.]\d{2,4})?|\d{1,2}\s*(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*)\b/gi) || [];
-
   const fltMatches = [];
   const fltRegex = /\b([A-Z0-9]{2}\s?\d{2,4}(?:\/\d{1,4})?|[A-Z]\d{2,4}[A-Z]{1,2}|PVT)\b/g;
   let fm;
   while ((fm = fltRegex.exec(joined)) !== null) {
     const val = fm[1].trim();
-    // استبعاد طرازات الطائرات الشهيرة مثل B738 / A320 / A321 / E190
     if (/^(B73\d|B77\d|B78\d|A31\d|A32\d|A33\d|E17\d|E19\d|AT7\d)$/i.test(val.replace(/\s+/g, ''))) continue;
     if (!fltMatches.includes(val)) fltMatches.push(val);
   }
-
-  // استخراج أكواد المطارات الثلاثية (IATA 3-letter codes) أو أسماء المدن الإنجليزية
   const skipCodes = new Set(['DAY', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN', 'ARR', 'DEP', 'ETA', 'ETD', 'STA', 'STD', 'VIA', 'FLT', 'REG', 'TYP', 'AC', 'NIL', 'TBA', 'TBC', 'PVT', 'RMF', 'UTC', 'LOC', 'PAX']);
   const iataList = [];
   for (const tok of ltrTokens) {
     const w = tok.str.trim().toUpperCase();
     if (/^[A-Z]{3}(?:\/[A-Z]{3})?$/.test(w)) {
-      const parts = w.split('/');
-      parts.forEach(p => {
-        if (!skipCodes.has(p) && !iataList.includes(p)) iataList.push(p);
-      });
+      w.split('/').forEach(p => { if (!skipCodes.has(p) && !iataList.includes(p)) iataList.push(p); });
     }
   }
-
-  // في حال كانت المدن مكتوبة بالاسم الكامل (مثل CAIRO, ZURICH, MILAN, PRAGUE)
-  if (iataList.length === 0) {
-    for (const grp of RMF_AIRPORT_ALIASES) {
-      for (const alias of grp) {
-        if (/^[a-z]{4,}$/i.test(alias) && new RegExp('\\b' + alias + '\\b', 'i').test(joined)) {
-          const label = alias.charAt(0).toUpperCase() + alias.slice(1);
-          if (!iataList.includes(label)) iataList.push(label);
-          break;
-        }
-      }
-    }
-  }
-
-  const fromVal = iataList[0] || '-';
-  let viaVal = 'Direct';
-  let toVal = '-';
-  if (iataList.length === 2) {
-    toVal = iataList[1];
-  } else if (iataList.length >= 3) {
-    viaVal = iataList[1];
-    toVal = iataList[2];
-  } else if (iataList.length === 1) {
-    toVal = iataList[0];
-  }
-
-  const arrTime = times[0] || '--:--';
-  const depTime = times.length > 1 ? times[1] : '--:--';
-  const fltStr = fltMatches.slice(0, 2).join(' / ') || '-';
-  const dateStr = datesInRow[0] || currentDayDate || 'Scheduled';
-
   return {
     isStructured: (fltMatches.length > 0 || times.length > 0),
-    date: dateStr,
-    flightNo: fltStr,
-    from: fromVal,
-    via: viaVal,
-    to: toVal,
-    arrTime: arrTime,
-    depTime: depTime
+    date: currentDayDate || 'Scheduled',
+    fltArr: fltMatches[0] || '-',
+    fltDep: fltMatches[1] || fltMatches[0] || '-',
+    fromVia: iataList[0] || '-',
+    viaTo: iataList[1] || iataList[0] || '-',
+    arrTime: times[0] || '--:--',
+    depTime: times[1] || '--:--',
+    airline: '-',
+    agent: '-'
   };
 }
 
@@ -1455,6 +1411,7 @@ async function extractScheduleLinesFromDoc(docObj, langKey) {
 
     const extractedRows = [];
     let activeDateBanner = '';
+    let activeArabicColMap = null;
 
     for (let p = 1; p <= pdf.numPages; p++) {
       const page = await pdf.getPage(p);
@@ -1470,8 +1427,10 @@ async function extractScheduleLinesFromDoc(docObj, langKey) {
           str: s,
           x: vx,
           y: vy,
-          w: Math.abs(it.width || 20),
-          h: Math.max(10, Math.abs(it.height || 12))
+          w: Math.abs(it.width || 24),
+          h: Math.max(10, Math.abs(it.height || 12)),
+          xRatio: Math.max(0, vx / vp.width),
+          wRatio: Math.min(1, Math.abs(it.width || 24) / vp.width)
         });
       }
 
@@ -1492,20 +1451,18 @@ async function extractScheduleLinesFromDoc(docObj, langKey) {
         const ltrSorted = [...b.items].sort((a, c) => a.x - c.x);
         const rtlSorted = [...b.items].sort((a, c) => c.x - a.x);
 
-        // دمج الكلمات المتقاربة أفقياً داخل نفس الخلية لمنع التقطيع
         const mergeCellTokens = (sortedArr, isRtl) => {
           const merged = [];
           for (const itm of sortedArr) {
-            if (!merged.length) {
-              merged.push({ ...itm });
-              continue;
-            }
+            if (!merged.length) { merged.push({ ...itm }); continue; }
             const prev = merged[merged.length - 1];
             const gap = isRtl ? (prev.x - (itm.x + itm.w)) : (itm.x - (prev.x + prev.w));
             if (Math.abs(gap) < 6) {
               prev.str = prev.str + ' ' + itm.str;
               prev.w += itm.w + Math.max(0, gap);
               if (isRtl) prev.x = itm.x;
+              prev.xRatio = Math.max(0, prev.x / vp.width);
+              prev.wRatio = Math.min(1, prev.w / vp.width);
             } else {
               merged.push({ ...itm });
             }
@@ -1521,19 +1478,27 @@ async function extractScheduleLinesFromDoc(docObj, langKey) {
         const hasArabic = /[\u0600-\u06FF]/.test(ltrLine);
         const displayLine = hasArabic ? rtlLine : ltrLine;
 
-        // التقاط سطر التاريخ أو اليوم في أعلى الصفحة أو بداية القسم (مثل: الاثنين 2026/11/30 أو MONDAY 30/11/2026)
+        // اكتشاف صف عناوين الجدول العربي لتحديد أماكن الأعمدة بدقة 100%
+        if (langKey === 'arabic' || hasArabic) {
+          const detectedCols = detectArabicHeaderColumns(rtlCells);
+          if (detectedCols) {
+            activeArabicColMap = detectedCols;
+            continue;
+          }
+        }
+
         const dateHeaderMatch = displayLine.match(/(?:السبت|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY)[^\n|]{0,30}\d{1,4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,4}/i)
           || displayLine.match(/\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b|\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}\b/);
         if (dateHeaderMatch && b.items.length <= 6) {
           activeDateBanner = dateHeaderMatch[0].replace(/\|/g, ' ').trim();
+          continue;
         }
 
-        // تجاهل أسطر العناوين الثابتة للجدول
-        if (/इيماك|إيماك|الإدارة العامة للعمليات|IATA Weekly|Arrivals\s*\|\s*DAY/i.test(displayLine)) continue;
+        if (/إيماك|الإدارة العامة للعمليات|IATA Weekly|Arrivals\s*\|\s*DAY|Page \d+ of \d+/i.test(displayLine)) continue;
         if (displayLine.replace(/[|\s]/g, '').length < 3) continue;
 
         const parsed = (langKey === 'arabic' || hasArabic)
-          ? parseArabicScheduleRowDetails(rtlCells, activeDateBanner)
+          ? parseArabicScheduleRowByColumns(rtlCells, activeArabicColMap, activeDateBanner)
           : parseEnglishScheduleRowDetails(ltrCells, activeDateBanner);
 
         const searchBlob = normalizeSearchToken(ltrLine + ' ' + rtlLine + ' ' + activeDateBanner);
@@ -1544,6 +1509,7 @@ async function extractScheduleLinesFromDoc(docObj, langKey) {
           page: p,
           yRatioTop: Math.max(0, (b.minY - 4) / vp.height),
           yRatioHeight: Math.min(1, (b.maxY - b.minY + 10) / vp.height),
+          cells: hasArabic ? rtlCells : ltrCells,
           displayText: displayLine,
           parsed: parsed,
           searchBlob: searchBlob,
@@ -1561,12 +1527,10 @@ async function extractScheduleLinesFromDoc(docObj, langKey) {
 async function buildScheduleSearchIndexAllDocs() {
   const allRows = [];
   if (window.currentScheduleData?.arabic) {
-    const arRows = await extractScheduleLinesFromDoc(window.currentScheduleData.arabic, 'arabic');
-    allRows.push(...arRows);
+    allRows.push(...(await extractScheduleLinesFromDoc(window.currentScheduleData.arabic, 'arabic')));
   }
   if (window.currentScheduleData?.english) {
-    const enRows = await extractScheduleLinesFromDoc(window.currentScheduleData.english, 'english');
-    allRows.push(...enRows);
+    allRows.push(...(await extractScheduleLinesFromDoc(window.currentScheduleData.english, 'english')));
   }
   window.scheduleSearchIndex = allRows;
   const qInp = document.getElementById('scheduleSearchInput');
@@ -1582,39 +1546,63 @@ window.clearScheduleHighlights = function () {
   });
 };
 
+function drawRowAndWordHighlight(row, expandedTerms, isFocused) {
+  const meta = (window.schedulePageMeta || {})[row.page];
+  if (!meta || !meta.highlightCanvas) return;
+  const hc = meta.highlightCanvas;
+  const ctx = hc.getContext('2d');
+  const y = row.yRatioTop * hc.height;
+  const h = Math.max(22, row.yRatioHeight * hc.height);
+
+  // تظليل الصف بالكامل بخلفية ناعمة
+  ctx.fillStyle = isFocused ? 'rgba(255, 215, 0, 0.34)' : 'rgba(255, 235, 59, 0.24)';
+  ctx.fillRect(0, y, hc.width, h);
+  ctx.strokeStyle = isFocused ? '#dc3545' : '#e67e22';
+  ctx.lineWidth = isFocused ? 4 : 2;
+  ctx.strokeRect(4, y, hc.width - 8, h);
+
+  // تظليل الكلمة المطابقة (رقم الرحلة أو اسم البلد) بوضوح فائق داخل الـ PDF نفسه
+  if (Array.isArray(row.cells) && expandedTerms && expandedTerms.length) {
+    row.cells.forEach(cell => {
+      const normC = normalizeSearchToken(cell.str);
+      const compactC = normC.replace(/[\s|\-\/]+/g, '');
+      const matched = expandedTerms.some(t => {
+        const ct = t.replace(/[\s|\-\/]+/g, '');
+        return normC.includes(t) || (ct.length >= 2 && compactC.includes(ct));
+      });
+      if (matched) {
+        const cx = Math.max(0, (cell.xRatio * hc.width) - 6);
+        const cw = Math.min(hc.width - cx, (cell.wRatio * hc.width) + 12);
+        ctx.fillStyle = 'rgba(255, 193, 7, 0.65)';
+        ctx.fillRect(cx, y + 2, cw, h - 4);
+        ctx.strokeStyle = '#b91c1c';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(cx, y + 2, cw, h - 4);
+      }
+    });
+  }
+}
+
 window.jumpToScheduleRow = async function (idx) {
   const row = (window.lastScheduleFilteredRows || [])[idx];
   if (!row) return;
   if (row.lang !== window.currentScheduleLang && window.currentScheduleData[row.lang]) {
     await switchScheduleLang(row.lang);
   }
+  const rawQ = document.getElementById('scheduleSearchInput')?.value?.trim() || '';
+  const expandedTerms = rawQ ? expandSearchAliases(rawQ) : [];
   window.clearScheduleHighlights();
+  drawRowAndWordHighlight(row, expandedTerms, true);
+
   const meta = (window.schedulePageMeta || {})[row.page];
   const scrollVp = document.getElementById('pdf-scroll-viewport');
-  if (meta && meta.highlightCanvas) {
-    const hc = meta.highlightCanvas;
-    const ctx = hc.getContext('2d');
-    const y = row.yRatioTop * hc.height;
-    const h = Math.max(24, row.yRatioHeight * hc.height);
-    ctx.fillStyle = 'rgba(255, 215, 0, 0.38)';
-    ctx.fillRect(0, y, hc.width, h);
-    ctx.strokeStyle = '#dc3545';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, y, hc.width - 8, h);
-
-    if (scrollVp && meta.wrapperEl) {
+  if (meta && meta.wrapperEl) {
+    if (scrollVp) {
       const targetTop = meta.wrapperEl.offsetTop + (meta.wrapperEl.offsetHeight * row.yRatioTop) - 70;
       scrollVp.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-    } else if (meta.wrapperEl) {
+    } else {
       meta.wrapperEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  } else {
-    const iframe = document.getElementById('schedule-iframe');
-    if (iframe && window.currentPdfBlobUrl) {
-      iframe.src = window.currentPdfBlobUrl + '#page=' + row.page;
-    }
-    const container = document.getElementById('pdf-viewer-container');
-    if (container) container.scrollIntoView({ behavior: 'smooth' });
   }
 };
 
@@ -1629,21 +1617,22 @@ function renderStructuredFlightResultCard(m, idx) {
       return `
         <div onclick="jumpToScheduleRow(${idx})" style="padding:10px 12px;border-bottom:1.5px solid #e2e8f0;cursor:pointer;background:#fff;transition:background 0.15s;direction:rtl;text-align:right;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#fff'">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="background:#eef2ff;color:#003366;border:1px solid #c7d2fe;padding:2px 9px;border-radius:6px;font-size:0.8rem;font-weight:900;"><i class="fa-regular fa-calendar" style="margin-left:4px;"></i>التاريخ: ${window.escapeHtml(p.date)}</span>
-              <span style="background:#003366;color:#fff;padding:2px 10px;border-radius:6px;font-size:0.84rem;font-weight:900;direction:ltr;"><i class="fa-solid fa-plane" style="margin-right:4px;"></i>${window.escapeHtml(p.flightNo)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="background:#eef2ff;color:#003366;border:1px solid #c7d2fe;padding:2px 8px;border-radius:6px;font-size:0.78rem;font-weight:900;"><i class="fa-regular fa-calendar" style="margin-left:4px;"></i>${window.escapeHtml(p.date)}</span>
+              <span style="background:#003366;color:#fff;padding:2px 9px;border-radius:6px;font-size:0.82rem;font-weight:900;direction:ltr;">وصول: ${window.escapeHtml(p.fltArr)} | سفر: ${window.escapeHtml(p.fltDep)}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;">
+            <div style="display:flex;align-items:center;gap:5px;">
               <span style="background:${badgeBg};color:#fff;padding:2px 8px;border-radius:10px;font-size:0.72rem;font-weight:bold;">${badgeTxt}</span>
-              <span style="background:#e8f5e9;color:#155724;border:1px solid #c3e6cb;padding:2px 8px;border-radius:10px;font-size:0.74rem;font-weight:bold;"><i class="fa-solid fa-location-crosshairs"></i> عرض بالجدول</span>
+              <span style="background:#fff3cd;color:#856404;border:1px solid #ffeeba;padding:2px 8px;border-radius:10px;font-size:0.73rem;font-weight:bold;"><i class="fa-solid fa-highlighter"></i> تظليل بالجدول</span>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #e2e8f0;font-size:0.82rem;">
-            <div><span style="color:#64748b;font-weight:700;">قادمة من:</span> <b style="color:#0f172a;">${window.escapeHtml(p.from)}</b></div>
-            <div><span style="color:#64748b;font-weight:700;">عن طريق:</span> <b style="color:#0f172a;">${window.escapeHtml(p.via)}</b></div>
-            <div><span style="color:#64748b;font-weight:700;">متجهة إلى:</span> <b style="color:#0f172a;">${window.escapeHtml(p.to)}</b></div>
-            <div><span style="color:#64748b;font-weight:700;">وقت الوصول:</span> <b style="color:#155724;direction:ltr;display:inline-block;">${window.escapeHtml(p.arrTime)}</b></div>
-            <div><span style="color:#64748b;font-weight:700;">وقت الإقلاع:</span> <b style="color:#b45309;direction:ltr;display:inline-block;">${window.escapeHtml(p.depTime)}</b></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #e2e8f0;font-size:0.81rem;">
+            <div><span style="color:#64748b;font-weight:700;">قادمة من / عن طريق:</span> <b style="color:#0f172a;">${window.escapeHtml(p.fromVia)}</b></div>
+            <div><span style="color:#64748b;font-weight:700;">عن طريق / متجهة إلى:</span> <b style="color:#0f172a;">${window.escapeHtml(p.viaTo)}</b></div>
+            <div><span style="color:#64748b;font-weight:700;">موعد الوصول:</span> <b style="color:#155724;direction:ltr;display:inline-block;">${window.escapeHtml(p.arrTime)}</b></div>
+            <div><span style="color:#64748b;font-weight:700;">موعد السفر:</span> <b style="color:#b45309;direction:ltr;display:inline-block;">${window.escapeHtml(p.depTime)}</b></div>
+            <div><span style="color:#64748b;font-weight:700;">شركة الطيران:</span> <b style="color:#003366;">${window.escapeHtml(p.airline)}</b></div>
+            <div><span style="color:#64748b;font-weight:700;">الوكيل:</span> <b style="color:#0f172a;">${window.escapeHtml(p.agent)}</b></div>
           </div>
         </div>
       `;
@@ -1651,19 +1640,18 @@ function renderStructuredFlightResultCard(m, idx) {
       return `
         <div onclick="jumpToScheduleRow(${idx})" style="padding:10px 12px;border-bottom:1.5px solid #e2e8f0;cursor:pointer;background:#fff;transition:background 0.15s;direction:ltr;text-align:left;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#fff'">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="background:#eef2ff;color:#003366;border:1px solid #c7d2fe;padding:2px 9px;border-radius:6px;font-size:0.8rem;font-weight:900;"><i class="fa-regular fa-calendar" style="margin-right:4px;"></i>Date: ${window.escapeHtml(p.date)}</span>
-              <span style="background:#003366;color:#fff;padding:2px 10px;border-radius:6px;font-size:0.84rem;font-weight:900;"><i class="fa-solid fa-plane" style="margin-right:4px;"></i>FLT: ${window.escapeHtml(p.flightNo)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="background:#eef2ff;color:#003366;border:1px solid #c7d2fe;padding:2px 8px;border-radius:6px;font-size:0.78rem;font-weight:900;">Date: ${window.escapeHtml(p.date)}</span>
+              <span style="background:#003366;color:#fff;padding:2px 9px;border-radius:6px;font-size:0.82rem;font-weight:900;">Arr: ${window.escapeHtml(p.fltArr)} | Dep: ${window.escapeHtml(p.fltDep)}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;">
+            <div style="display:flex;align-items:center;gap:5px;">
               <span style="background:${badgeBg};color:#fff;padding:2px 8px;border-radius:10px;font-size:0.72rem;font-weight:bold;">${badgeTxt}</span>
-              <span style="background:#e8f5e9;color:#155724;border:1px solid #c3e6cb;padding:2px 8px;border-radius:10px;font-size:0.74rem;font-weight:bold;"><i class="fa-solid fa-location-crosshairs"></i> Locate</span>
+              <span style="background:#fff3cd;color:#856404;border:1px solid #ffeeba;padding:2px 8px;border-radius:10px;font-size:0.73rem;font-weight:bold;"><i class="fa-solid fa-highlighter"></i> Highlight</span>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #e2e8f0;font-size:0.82rem;">
-            <div><span style="color:#64748b;font-weight:700;">From:</span> <b style="color:#0f172a;">${window.escapeHtml(p.from)}</b></div>
-            <div><span style="color:#64748b;font-weight:700;">Via:</span> <b style="color:#0f172a;">${window.escapeHtml(p.via)}</b></div>
-            <div><span style="color:#64748b;font-weight:700;">To:</span> <b style="color:#0f172a;">${window.escapeHtml(p.to)}</b></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;border:1px solid #e2e8f0;font-size:0.81rem;">
+            <div><span style="color:#64748b;font-weight:700;">From / Via:</span> <b style="color:#0f172a;">${window.escapeHtml(p.fromVia)}</b></div>
+            <div><span style="color:#64748b;font-weight:700;">Via / To:</span> <b style="color:#0f172a;">${window.escapeHtml(p.viaTo)}</b></div>
             <div><span style="color:#64748b;font-weight:700;">STA (Arr):</span> <b style="color:#155724;">${window.escapeHtml(p.arrTime)}</b></div>
             <div><span style="color:#64748b;font-weight:700;">STD (Dep):</span> <b style="color:#b45309;">${window.escapeHtml(p.depTime)}</b></div>
           </div>
@@ -1672,7 +1660,6 @@ function renderStructuredFlightResultCard(m, idx) {
     }
   }
 
-  // عرض احتياطي نظيف في حال كان السطر ملاحظة عامة غير جدولية
   const dirAttr = isAr ? 'rtl' : 'ltr';
   return `
     <div onclick="jumpToScheduleRow(${idx})" style="padding:9px 12px;border-bottom:1px solid #e2e8f0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#fff'">
@@ -1721,24 +1708,14 @@ window.searchFlightSchedule = function () {
     return;
   }
 
+  // تظليل كل الكلمات والصفوف المطابقة في الـ PDF مباشرة (على الموبايل والكمبيوتر!)
   window.clearScheduleHighlights();
   matches.filter(m => m.lang === window.currentScheduleLang).forEach(m => {
-    const meta = (window.schedulePageMeta || {})[m.page];
-    if (meta && meta.highlightCanvas) {
-      const hc = meta.highlightCanvas;
-      const ctx = hc.getContext('2d');
-      const y = m.yRatioTop * hc.height;
-      const h = Math.max(22, m.yRatioHeight * hc.height);
-      ctx.fillStyle = 'rgba(255, 235, 59, 0.36)';
-      ctx.fillRect(0, y, hc.width, h);
-      ctx.strokeStyle = '#e67e22';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(4, y, hc.width - 8, h);
-    }
+    drawRowAndWordHighlight(m, expandedTerms, false);
   });
 
   let html = `<div style="background:#003366;color:#fff;padding:8px 12px;font-size:0.85rem;font-weight:bold;display:flex;justify-content:space-between;align-items:center;">
-    <span><i class="fa-solid fa-plane-circle-check"></i> نتائج البحث المطابقة (${matches.length} رحلة) — اضغط على كارت الرحلة لعرض موقعها بالجدول:</span>
+    <span><i class="fa-solid fa-plane-circle-check"></i> نتائج البحث المطابقة (${matches.length} رحلة) — اضغط على الرحلة لتظليلها والانتقال إليها في الـ PDF:</span>
   </div><div style="max-height:280px;overflow-y:auto;">`;
 
   window.lastScheduleFilteredRows.forEach((m, idx) => {
@@ -1840,7 +1817,7 @@ async function renderPdfSmart(targetDoc) {
   window.schedulePageMeta = {};
   const container = document.getElementById('pdf-viewer-container');
   const iframe = document.getElementById('schedule-iframe');
-  const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.isMobileAppOrDevice();
+  const isMobile = true; // استخدام العارض التفاعلي الموحّد على الموبايل والكمبيوتر لتفعيل التظليل المباشر على رقم الرحلة والبلد داخل الـ PDF
 
   const binaryStr = atob(targetDoc.pdfBase64);
   const byteNumbers = new Uint8Array(binaryStr.length);
