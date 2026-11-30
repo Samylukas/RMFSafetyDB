@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
-  <link rel="stylesheet" href="style.css?v=2026.13">
+  <link rel="stylesheet" href="style.css?v=2026.14">
   <script defer src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
@@ -793,7 +793,7 @@
 
 <div id="spi-section" class="content-area" style="display:none;"><button class="back-btn" onclick="openSection('airport-safety-dashboard')"><i class="fa-solid fa-arrow-right"></i> رجوع للوحة</button><h1 style="color:#28a745;text-align:center;font-weight:900;font-size:2rem;">حركة الطائرات ومؤشرات الأداء (SPIs)</h1><div class="survey-container"><div class="tabs-header"><button class="tab-btn active" onclick="switchSpiTab('entry')" id="btn-spi-entry"><i class="fa-solid fa-keyboard"></i> إدخال البيانات الشهرية</button><button class="tab-btn" onclick="switchSpiTab('report')" id="btn-spi-report"><i class="fa-solid fa-table-cells"></i> لوحة المراقبة (Dashboard)</button></div><div id="tab-spi-entry" class="tab-content active"><form id="spiForm" onsubmit="submitSPI(event)"><div class="form-grid" style="background:#e8f5e9;padding:20px;border-radius:8px;border:2px solid #28a745;"><h3 style="grid-column:1 / -1;color:#003366;text-align:center;margin-bottom:10px;">إدخال حركة الطائرات الإجمالية</h3><div class="form-group"><label>السنة</label><select id="spiYear" required><option value="2026" selected>2026</option></select></div><div class="form-group"><label>الشهر</label><select id="spiMonth" required><option value="1">يناير</option><option value="2">فبراير</option><option value="3">مارس</option><option value="4">أبريل</option><option value="5">مايو</option><option value="6">يونيو</option><option value="7">يوليو</option><option value="8">أغسطس</option><option value="9">سبتمبر</option><option value="10">أكتوبر</option><option value="11">نوفمبر</option><option value="12">ديسمبر</option></select></div><div class="form-group"><label>حركة الطائرات (Movements)</label><input type="number" id="spiMovements" required min="1" style="border:2px solid #28a745;font-weight:bold;"></div></div><div id="spi-dynamic-inputs"></div><button type="submit" class="submit-btn" style="background-color:#28a745;margin-top:20px;" id="submitSpiBtn"><i class="fa-solid fa-cloud-arrow-up"></i> حفظ بيانات الشهر</button><p id="spiMsg" style="text-align:center;margin-top:15px;font-weight:bold;"></p></form></div><div id="tab-spi-report" class="tab-content"><div class="report-filters" style="display:flex;gap:15px;align-items:center;flex-wrap:wrap;"><div class="form-group"><label style="font-weight:bold;color:#003366;">السنة الأساسية:</label><select id="spiReportYear"></select></div><div class="form-group"><label style="font-weight:bold;color:#003366;">مقارنة مع سنة:</label><select id="spiCompareYear"><option value="none">-- بدون مقارنة --</option></select></div><button type="button" onclick="generateSpiReport()" class="submit-btn" style="width:auto;background:#28a745;padding:10px 20px;font-family:Cairo,sans-serif;margin-top:18px;"><i class="fa-solid fa-code-compare"></i> تحديث وعرض المقارنة</button><button type="button" onclick="exportSpiPDF()" class="submit-btn" style="width:auto;background:#d9534f;padding:10px 18px;font-family:Cairo,sans-serif;margin-top:18px;"><i class="fa-solid fa-file-pdf"></i> تصدير (PDF)</button></div><div id="spi-dashboard-view" style="background:#fff;padding:20px;border-radius:10px;margin-top:20px;"><div style="height:320px;margin-bottom:25px;border:1px solid #ddd;padding:12px;border-radius:8px;background:#fafafa;box-shadow:0 2px 8px rgba(0,0,0,0.04);"><canvas id="spiTrendChart"></canvas></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px;margin-bottom:25px;direction:rtl;width:100%;"><div style="background:#fafafa;border:1px solid #ddd;padding:15px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.04);text-align:center;"><h4 style="color:#003366;margin:0 0 10px 0;font-family:Cairo,sans-serif;font-size:0.95rem;">توزيع المؤشرات حسب التصنيف (Categories)</h4><div style="position:relative;height:240px;"><canvas id="spiCategoryPieChart"></canvas></div></div><div style="background:#fafafa;border:1px solid #ddd;padding:15px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.04);text-align:center;"><h4 style="color:#003366;margin:0 0 10px 0;font-family:Cairo,sans-serif;font-size:0.95rem;">مؤشرات الممرات والساحة (Taxiway & Apron)</h4><div style="position:relative;height:240px;"><canvas id="spiApronPieChart"></canvas></div></div><div style="background:#fafafa;border:1px solid #ddd;padding:15px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.04);text-align:center;"><h4 style="color:#003366;margin:0 0 10px 0;font-family:Cairo,sans-serif;font-size:0.95rem;">المهبط، الحياة البرية والأجسام الغريبة (RI / FOD / Wildlife)</h4><div style="position:relative;height:240px;"><canvas id="spiWildlifeFodPieChart"></canvas></div></div><div style="background:#fafafa;border:1px solid #ddd;padding:15px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.04);text-align:center;"><h4 style="color:#003366;margin:0 0 10px 0;font-family:Cairo,sans-serif;font-size:0.95rem;">تقارير السلامة المستلمة والمغلقة (Safety Reports)</h4><div style="position:relative;height:240px;"><canvas id="spiSafetyReportsPieChart"></canvas></div></div></div><div id="spi-matrix-container" style="overflow-x:auto;-webkit-overflow-scrolling:touch;direction:ltr;text-align:left;width:100%;"></div></div></div></div></div>
 
-<div id="monthly-report-section" class="content-area" style="display:none;"><button class="back-btn" onclick="openSection('airport-safety-dashboard')"><i class="fa-solid fa-arrow-right"></i> رجوع للوحة</button><h1 style="color:var(--primary);text-align:center;font-weight:900;">التقرير الشهري لمنطقة التحركات الجوية</h1><div class="report-filters" style="background:#f0f8ff;display:flex;gap:12px;align-items:center;flex-wrap:wrap;"><label style="font-weight:bold;">اختر الشهر للإصدار:</label><input type="month" id="mainReportMonth"><label style="font-weight:bold;margin-right:10px;">اسم مُعِد التقرير:</label><input type="text" id="mainReportPreparedBy" placeholder="اكتب اسم المعد..." value="سامي لوكاس" style="padding:8px 12px;border:1px solid #ccc;border-radius:5px;font-weight:bold;color:#003366;"><button type="button" onclick="generateFullMonthlyReport()" class="submit-btn" style="width:auto;padding:10px 16px;background:#003366;"><i class="fa-solid fa-sync"></i> تجهيز التقرير الشامل</button><button type="button" onclick="exportMainReportImage('png')" class="submit-btn" style="width:auto;background:#28a745;padding:10px 16px;"><i class="fa-solid fa-file-image"></i> تصدير كصورة (PNG)</button><button type="button" onclick="exportMainReportPagesAsImages()" class="submit-btn" style="width:auto;background:#17a2b8;padding:10px 16px;"><i class="fa-solid fa-images"></i> تصدير الصفحات منفصلة (PNG)</button><button type="button" onclick="sendReportViaEmail()" class="btn btn-warning" style="background:#f39c12;color:#fff;border:none;padding:10px 16px;border-radius:5px;font-weight:bold;cursor:pointer;"><i class="fa-solid fa-envelope"></i> إرسال بالإيميل</button></div><div id="printable-main-report" style="display:none;background:#fff;padding:0;margin-top:20px;color:#000;direction:rtl;border:none;outline:none;"></div></div>
+<div id="monthly-report-section" class="content-area" style="display:none;"><button class="back-btn" onclick="openSection('airport-safety-dashboard')"><i class="fa-solid fa-arrow-right"></i> رجوع للوحة</button><h1 style="color:var(--primary);text-align:center;font-weight:900;">التقرير الشهري لمنطقة التحركات الجوية</h1><div class="report-filters" style="background:#f0f8ff;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><label style="font-weight:bold;">اختر الشهر للإصدار:</label><input type="month" id="mainReportMonth"><label style="font-weight:bold;margin-right:6px;">اسم مُعِد التقرير:</label><input type="text" id="mainReportPreparedBy" placeholder="اكتب اسم المعد..." value="Samy Lukas" style="padding:7px 10px;border:1px solid #ccc;border-radius:5px;font-weight:bold;color:#003366;width:150px;"><div style="width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;background:#fff;padding:10px;border-radius:6px;border:1px solid #cbd5e1;margin:4px 0;"><div style="font-size:11.5px;"><label style="font-weight:bold;color:#003366;display:block;">الاجتماعات (السابق / الحالي):</label><div style="display:flex;gap:4px;"><input type="number" id="mrMeetingsPrev" value="1" min="0" title="الشهر السابق" style="width:50%;padding:5px;border:1px solid #ccc;border-radius:4px;text-align:center;"><input type="number" id="mrMeetingsCur" value="2" min="0" title="الشهر الحالي" style="width:50%;padding:5px;border:1px solid #ccc;border-radius:4px;text-align:center;"></div></div><div style="font-size:11.5px;"><label style="font-weight:bold;color:#003366;display:block;">تفتيشات السلامة (السابق / الحالي):</label><div style="display:flex;gap:4px;"><input type="number" id="mrAuditsPrev" value="0" min="0" title="الشهر السابق" style="width:50%;padding:5px;border:1px solid #ccc;border-radius:4px;text-align:center;"><input type="number" id="mrAuditsCur" value="0" min="0" title="الشهر الحالي" style="width:50%;padding:5px;border:1px solid #ccc;border-radius:4px;text-align:center;"></div></div><div style="font-size:11.5px;"><label style="font-weight:bold;color:#003366;display:block;">دورات التوعية (السابق / الحالي):</label><div style="display:flex;gap:4px;"><input type="number" id="mrCoursesPrev" value="1" min="0" title="الشهر السابق" style="width:50%;padding:5px;border:1px solid #ccc;border-radius:4px;text-align:center;"><input type="number" id="mrCoursesCur" value="2" min="0" title="الشهر الحالي" style="width:50%;padding:5px;border:1px solid #ccc;border-radius:4px;text-align:center;"></div></div></div><button type="button" onclick="generateFullMonthlyReport()" class="submit-btn" style="width:auto;padding:10px 16px;background:#003366;"><i class="fa-solid fa-sync"></i> تجهيز التقرير الشامل</button><button type="button" onclick="exportMainReportImage('png')" class="submit-btn" style="width:auto;background:#28a745;padding:10px 16px;"><i class="fa-solid fa-file-image"></i> تصدير كصورة (PNG)</button><button type="button" onclick="exportMainReportPagesAsImages()" class="submit-btn" style="width:auto;background:#17a2b8;padding:10px 16px;"><i class="fa-solid fa-images"></i> تصدير الصفحات منفصلة (PNG)</button><button type="button" onclick="sendReportViaEmail()" class="btn btn-warning" style="background:#f39c12;color:#fff;border:none;padding:10px 16px;border-radius:5px;font-weight:bold;cursor:pointer;"><i class="fa-solid fa-envelope"></i> إرسال بالإيميل</button></div><div id="printable-main-report" style="display:none;background:#fff;padding:0;margin-top:20px;color:#000;direction:rtl;border:none;outline:none;"></div></div>
 
 <div id="fod-section" class="content-area" style="display:none;"><button class="back-btn" onclick="openSection('airport-safety-dashboard')"><i class="fa-solid fa-arrow-right"></i> رجوع للوحة</button><h1 style="color:var(--primary);text-align:center;font-weight:900;font-size:2rem;margin-bottom:5px;">الأجسام الغريبة <br><span style="font-size:1rem;color:#777;font-family:sans-serif;">F.O.D Collected</span></h1><div class="survey-container"><div class="tabs-header"><button class="tab-btn active" onclick="switchFodTab('entry')" id="btn-fod-entry"><i class="fa-solid fa-keyboard"></i> إدخال بيانات FOD</button><button class="tab-btn" onclick="switchFodTab('report')" id="btn-fod-report"><i class="fa-solid fa-print"></i> تقرير FOD الشهري</button></div><div id="tab-fod-entry" class="tab-content active"><div style="background:#e9ecef;padding:15px;border-radius:8px;margin-bottom:20px;display:flex;gap:15px;align-items:center;flex-wrap:wrap;"><label style="font-weight:bold;">اختر الشهر للإدخال:</label><input type="month" id="fodInputMonth" required style="padding:8px;border-radius:5px;border:1px solid #ccc;"><button class="submit-btn" style="width:auto;margin:0;" onclick="generateFodInputRows()">تجهيز الجدول</button></div><form id="fodForm" style="display:none;"><div style="overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="report-table" style="direction:ltr;width:100%;min-width:600px;"><thead style="background:#003366;color:#fff;"><tr><th style="width:20%;">Day (Date)</th><th style="width:35%;">Location</th><th style="width:15%;">Area (M²)</th><th style="width:15%;">Plastic (kg)</th><th style="width:15%;">Metal (kg)</th></tr></thead><tbody id="fod-input-tbody"></tbody></table></div><button type="button" onclick="submitFOD(event)" class="submit-btn" id="submitFodBtn" style="margin-top:20px;background-color:#28a745;"><i class="fa-solid fa-cloud-arrow-up"></i> حفظ بيانات الشهر</button><p id="fodMsg" style="text-align:center;margin-top:15px;font-weight:bold;"></p></form></div><div id="tab-fod-report" class="tab-content"><div class="report-filters"><input type="month" id="fodReportMonth"><button onclick="generateFodPrintReport()" class="submit-btn" style="width:auto;padding:10px;"><i class="fa-solid fa-magnifying-glass"></i> عرض التقرير</button><button onclick="exportFodPDF()" class="submit-btn" style="width:auto;background:#d9534f;padding:10px;"><i class="fa-solid fa-file-pdf"></i> طباعة (PDF)</button></div><div id="printable-fod-report" style="display:none;background:#fff;padding:30px;border:2px solid #000;direction:ltr;margin-top:20px;color:#000;font-family:'Times New Roman',serif;"><div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:25px;"><div style="font-size:11px;font-weight:bold;color:#333;font-family:sans-serif;">EMAK Marsa Alam<br>For Management and operation of Airports (S.A.E)</div><div><img src="LOGO-removebg-preview (1).png" alt="Logo" style="height:50px;"></div><div style="font-size:13px;font-weight:bold;color:#333;text-align:right;direction:rtl;">إيماك مرسى علم<br>لتشغيل وإدارة المطارات (ش.م.م)</div></div><h2 style="text-align:center;font-weight:bold;margin-bottom:25px;font-size:1.4rem;" id="fod-report-title">F.O.D Collected and Classifications</h2><div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table style="width:100%;min-width:600px;border-collapse:collapse;text-align:center;border:1px solid #777;font-size:1rem;"><thead><tr style="background:#f8f9fa;"><th rowspan="2" style="border:1px solid #777;padding:10px;">Day</th><th rowspan="2" style="border:1px solid #777;padding:10px;">Location</th><th rowspan="2" style="border:1px solid #777;padding:10px;width:14%;">Area in<br>square meter</th><th colspan="2" style="border:1px solid #777;padding:8px;">FOD quantity</th><th rowspan="2" style="border:1px solid #777;padding:10px;">Total</th></tr><tr style="background:#f8f9fa;"><th style="border:1px solid #777;padding:8px;">Plastic</th><th style="border:1px solid #777;padding:8px;">Metal</th></tr></thead><tbody id="fod-print-tbody"></tbody></table></div><div style="margin-top:30px;font-size:0.85rem;font-family:sans-serif;color:#555;">AS-F-01-07</div></div></div></div></div>
 
@@ -885,7 +885,7 @@
 </div>
 
 
-<script src="script.js?v=2026.13"></script>
+<script src="script.js?v=2026.14"></script>
 <script>
 // === INLINE osh.js ===
 /**
@@ -2699,6 +2699,31 @@ let grAppData = {
   envMonthly: {}
 };
 
+const grBarValueLabelPlugin = {
+  id: 'grBarValueLabels',
+  afterDatasetsDraw(chart) {
+    if (chart.config.type !== 'bar') return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.font = 'bold 9.5px Cairo, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    chart.data.datasets.forEach((ds, dsIdx) => {
+      const meta = chart.getDatasetMeta(dsIdx);
+      if (meta.hidden) return;
+      meta.data.forEach((bar, idx) => {
+        const val = ds.data[idx];
+        if (val !== null && val !== undefined) {
+          ctx.fillStyle = '#111827';
+          const disp = Number.isInteger(val) ? String(val) : Number(val).toFixed(3);
+          ctx.fillText(disp, bar.x, bar.y - 2);
+        }
+      });
+    });
+    ctx.restore();
+  }
+};
+
 let grChartInstances = [];
 let grLiveFetchPromise = null;
 
@@ -3076,7 +3101,7 @@ async function generateConsolidatedMonthlyReport() {
           let nt = String(f.note || '');
           let ac = String(f.actionTaken || f.action || '');
           let cl = (st === 'مغلق' || st === 'closed' || nt.includes('تم تلافي') || ac.includes('تم تلافي'));
-          if (!uM[k]) uM[k] = { ...f, closed: cl, dept: f.responsible || 'أخرى' };
+          if (!uM[k]) uM[k] = { ...f, closed: cl, dept: (f.responsible || 'أخرى').trim() || 'أخرى' };
           else if (cl) uM[k].closed = true;
         });
       }
@@ -3085,8 +3110,15 @@ async function generateConsolidatedMonthlyReport() {
     let closed = list.filter(x => x.closed).length;
     let open = list.filter(x => !x.closed).length;
     let dp = {};
-    list.forEach(x => { if (!x.closed) dp[x.dept] = (dp[x.dept] || 0) + 1; });
-    return { total: open + closed, closed: closed, open: open, deptOpenMap: dp, list: list };
+    let deptStats = {};
+    list.forEach(x => {
+      if (!x.closed) dp[x.dept] = (dp[x.dept] || 0) + 1;
+      if (!deptStats[x.dept]) deptStats[x.dept] = { open: 0, closed: 0, total: 0 };
+      if (x.closed) deptStats[x.dept].closed++;
+      else deptStats[x.dept].open++;
+      deptStats[x.dept].total++;
+    });
+    return { total: open + closed, closed: closed, open: open, deptOpenMap: dp, deptStats: deptStats, list: list };
   };
 
   const afCur = getUniqAirsideFindings(mStr);
@@ -3111,11 +3143,15 @@ async function generateConsolidatedMonthlyReport() {
   // بيانات FOD للشهر الحالي والشهر السابق
   const fodCurRows = (grAppData.fod || []).filter(f => normalizeYearMonth(f.Date || f.date) === mStr);
   let fodTotPlastic = 0, fodTotMetal = 0;
+  let grFodLabels = [], grFodPlasticArr = [], grFodMetalArr = [];
   const fodTableRowsHtml = FOD_LOCATIONS_GR.map(loc => {
     let matching = fodCurRows.filter(f => String(f.Location || f.location || '').trim().toLowerCase() === loc.loc.toLowerCase());
     let p = matching.reduce((acc, r) => acc + (parseFloat(r.Plastic || r.plastic || 0) || 0), 0);
     let m = matching.reduce((acc, r) => acc + (parseFloat(r.Metal || r.metal || 0) || 0), 0);
     fodTotPlastic += p; fodTotMetal += m;
+    grFodLabels.push(loc.loc);
+    grFodPlasticArr.push(Number(p.toFixed(3)));
+    grFodMetalArr.push(Number(m.toFixed(3)));
     let dStr = matching.length > 0 ? normalizeDateStr(matching[matching.length - 1].Date || matching[matching.length - 1].date) : '---';
     return `<tr><td style="padding:7px;" dir="ltr">${dStr}</td><td style="padding:7px;text-align:left;font-weight:bold;">${loc.loc}</td><td style="padding:7px;">${loc.area}</td><td style="padding:7px;">${p > 0 ? p.toFixed(3) + ' kg' : '---'}</td><td style="padding:7px;">${m > 0 ? m.toFixed(3) + ' kg' : '---'}</td><td style="padding:7px;font-weight:bold;">${(p + m) > 0 ? (p + m).toFixed(3) + ' kg' : '---'}</td></tr>`;
   }).join('');
@@ -3187,55 +3223,78 @@ async function generateConsolidatedMonthlyReport() {
     </div>
   `;
 
-  // الصفحة 2: 1. إدارة سلامة المطارات (أولاً: مؤشرات الأداء العامة + ثانياً: الحصر والتحليل البياني وحصر المخاطر)
+  // الصفحة 2: 1. إدارة سلامة المطارات (أولاً: مؤشرات الأداء العامة 13 مؤشراً + ثانياً: الحصر التفصيلي للمخالفات والأخطار والرسوم البيانية)
   const avKpis = [
-    { l: "عدد التحركات الجوية", p: movPrev, c: movCur, hb: true, u: "", pad: false },
-    { l: "عدد الحوادث", p: accPrev, c: accCur, hb: false, u: "", pad: true },
-    { l: "عدد الوقائع", p: occPrev, c: occCur, hb: false, u: "", pad: true },
-    { l: "حالات عدم المطابقة (الإجمالي)", p: afPrev.total, c: afCur.total, hb: false, u: "", pad: true },
-    { l: "حالات عدم المطابقة المعلقة", p: afPrev.open, c: afCur.open, hb: false, u: "", pad: true },
-    { l: "حالات عدم المطابقة التي تم تلافيها", p: afPrev.closed, c: afCur.closed, hb: true, u: "", pad: true },
-    { l: "استبيان الطيارين", p: survPrev.length, c: survCur.length, hb: true, u: "", pad: true },
-    { l: "تقارير السلامة المستلمة (Received Safety Reports)", p: recRepPrev, c: recRepCur, hb: true, u: "", pad: true },
-    { l: "تقارير السلامة المغلقة (Closed Safety Reports)", p: clsRepPrev, c: clsRepCur, hb: true, u: "", pad: true },
-    { l: "كمية الأجسام الغريبة FOD (بلاستيك + معدن)", p: fodPrev, c: fodCur, hb: false, u: "كجم", isF: true, pad: false }
+    { l: "1- عدد التحركات الجوية", p: movPrev, c: movCur, hb: true, u: "", pad: false },
+    { l: "2- عدد الحوادث", p: accPrev, c: accCur, hb: false, u: "", pad: true },
+    { l: "3- عدد الوقائع", p: occPrev, c: occCur, hb: false, u: "", pad: true },
+    { l: "4- حالات عدم المطابقة (الإجمالي)", p: afPrev.total, c: afCur.total, hb: false, u: "", pad: true },
+    { l: "5- حالات عدم المطابقة المعلقة", p: afPrev.open, c: afCur.open, hb: false, u: "", pad: true },
+    { l: "6- حالات عدم المطابقة التي تم تلافيها", p: afPrev.closed, c: afCur.closed, hb: true, u: "", pad: true },
+    { l: "7- استبيان الطيارين", p: survPrev.length, c: survCur.length, hb: true, u: "", pad: true },
+    { l: "8- الاجتماعات", p: genMeetingsPrev, c: genMeetingsCur, hb: true, u: "", pad: true },
+    { l: "9- تفتيشات السلامة", p: genAuditsPrev, c: genAuditsCur, hb: true, u: "", pad: true },
+    { l: "10- دورات التوعية", p: genCoursesPrev, c: genCoursesCur, hb: true, u: "", pad: true },
+    { l: "11- تقارير السلامة المستلمة (Received Safety Reports)", p: recRepPrev, c: recRepCur, hb: true, u: "", pad: true },
+    { l: "12- تقارير السلامة المغلقة (Closed Safety Reports)", p: clsRepPrev, c: clsRepCur, hb: true, u: "", pad: true },
+    { l: "13- كمية F.O.D الناتجة من الصناديق الموزعة بمواقف انتظار الطائرات", p: fodPrev, c: fodCur, hb: false, u: "KG", isF: true, pad: false }
   ];
 
   const avKpiRowsHtml = avKpis.map(i => {
-    let pDisp = i.isF ? i.p.toFixed(3) + " كجم" : (i.pad ? String(i.p).padStart(2, '0') : i.p.toLocaleString());
-    let cDisp = i.isF ? i.c.toFixed(3) + " كجم" : (i.pad ? String(i.c).padStart(2, '0') : i.c.toLocaleString());
+    let pDisp = i.isF ? i.p.toFixed(3) + " KG" : (i.pad ? String(i.p).padStart(2, '0') : i.p.toLocaleString());
+    let cDisp = i.isF ? i.c.toFixed(3) + " KG" : (i.pad ? String(i.c).padStart(2, '0') : i.c.toLocaleString());
     let trend = formatGrTrendBadge(i.c, i.p, i.hb, i.u, i.pad);
-    return `<tr><td style="text-align:right;font-weight:bold;padding-right:12px;">${i.l}</td><td dir="ltr" style="white-space:nowrap;">${pDisp}</td><td dir="ltr" style="font-weight:bold;background:#f9fbfd;white-space:nowrap;">${cDisp}</td><td style="white-space:nowrap;">${trend}</td></tr>`;
+    return `<tr><td style="text-align:right;font-weight:bold;padding-right:10px;">${i.l}</td><td dir="ltr" style="white-space:nowrap;">${pDisp}</td><td dir="ltr" style="font-weight:bold;background:#f9fbfd;white-space:nowrap;">${cDisp}</td><td style="white-space:nowrap;">${trend}</td></tr>`;
   }).join('');
+
+  const grFindingsRowsHtml = afCur.list.length === 0
+    ? '<tr><td colspan="6" style="padding:8px;color:#28a745;font-weight:bold;">لا توجد حالات عدم مطابقة مسجلة خلال الشهر (سليم 100%).</td></tr>'
+    : afCur.list.map((f, idx) => {
+        let cleanNote = String(f.note || '').replace(/الملاحظة:\s*/g, '').replace(/\s*-\s*الإجراء:.*$/g, '').trim();
+        let descDisp = cleanNote && cleanNote !== f.item ? `${f.item} — (${cleanNote})` : f.item;
+        let cleanAct = String(f.action || '').replace(/\[تم تلافي الملحوظة.*?\]/g, '').trim() || (f.closed ? 'تم التلافي والإغلاق' : 'قيد المتابعة');
+        return `<tr>
+          <td style="font-weight:bold;">0${idx + 1}</td>
+          <td style="text-align:right;font-weight:bold;">${descDisp}</td>
+          <td>${f.location || '-'}</td>
+          <td><b>${f.dept}</b></td>
+          <td style="text-align:right;">${cleanAct}</td>
+          <td><span style="background:${f.closed ? '#28a745' : '#dc3545'};color:#fff;padding:1px 7px;border-radius:10px;font-weight:bold;font-size:9px;">${f.closed ? 'تم ✔' : 'معلق'}</span></td>
+        </tr>`;
+      }).join('');
 
   const pageAv1 = `
     <div class="gr-page">
       ${pageHeaderBanner()}
       <div class="gr-page-body">
-      <p style="font-weight:bold;color:#003366;margin-bottom:10px;">أتشرف بالعرض على سيادتكم أهم مؤشرات الأداء لكل قسم بالإدارة كالتالي:</p>
+      <p style="font-weight:bold;color:#003366;margin-bottom:6px;font-size:11.5px;">أتشرف بالعرض على سيادتكم أهم مؤشرات الأداء لكل قسم بالإدارة كالتالي:</p>
       <div class="gr-hdr-banner"><span>1. إدارة سلامة المطارات — أولاً: مؤشرات الأداء العامة لمنطقة التحركات الجوية</span><span>Airport Safety Department</span></div>
-      <table class="gr-tbl">
-        <thead><tr><th style="width:44%;text-align:right;padding-right:12px;">البيان</th><th style="width:18%;">${pmAr}</th><th style="width:18%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
+      <table class="gr-tbl" style="font-size:9.5px;margin-bottom:10px;">
+        <thead><tr><th style="width:46%;text-align:right;padding-right:10px;">البيان</th><th style="width:17%;">${pmAr}</th><th style="width:17%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
         <tbody>${avKpiRowsHtml}</tbody>
       </table>
 
-      <div class="gr-sub-banner">ثانياً: الحصر والتحليل البياني للمخالفات والوقائع وحصر المخاطر</div>
-      <div style="display:flex;gap:14px;margin-bottom:12px;flex-wrap:wrap;">
-        <div style="flex:1;min-width:260px;background:#fafafa;border:1px solid #ddd;padding:8px;border-radius:6px;text-align:center;">
-          <h5 style="color:#003366;margin:0 0 6px 0;font-size:11px;">المخالفات المرصودة طبقاً للإدارة المسؤولة</h5>
-          <div style="height:175px;"><canvas id="grAvChart1"></canvas></div>
+      <div class="gr-sub-banner">ثانياً: الحصر التفصيلي للمخالفات والأخطار والوقائع (رسوم بيانية وجدول الحصر)</div>
+      <div style="background:#fafafa;border:1px solid #ddd;padding:6px;border-radius:6px;text-align:center;margin-bottom:8px;">
+        <h5 style="color:#003366;margin:0 0 4px 0;font-size:10.5px;font-weight:900;">المخاطر (حصر تفصيلي لكل بند: معلق / تم / الإجمالي)</h5>
+        <div style="height:145px;"><canvas id="grAvHazardsChart"></canvas></div>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
+        <div style="flex:1.25;min-width:250px;background:#fafafa;border:1px solid #ddd;padding:6px;border-radius:6px;text-align:center;">
+          <h5 style="color:#003366;margin:0 0 4px 0;font-size:10px;font-weight:900;">المخاطر طبقاً للإدارة / الجهة (معلق / تم / الإجمالي)</h5>
+          <div style="height:135px;"><canvas id="grAvChart1"></canvas></div>
         </div>
-        <div style="flex:1;min-width:260px;background:#fafafa;border:1px solid #ddd;padding:8px;border-radius:6px;text-align:center;">
-          <h5 style="color:#003366;margin:0 0 6px 0;font-size:11px;">تصنيف الوقائع والحوادث المسجلة</h5>
-          <div style="height:175px;"><canvas id="grAvChart2"></canvas></div>
+        <div style="flex:0.75;min-width:220px;background:#fafafa;border:1px solid #ddd;padding:6px;border-radius:6px;text-align:center;">
+          <h5 style="color:#003366;margin:0 0 4px 0;font-size:10px;font-weight:900;">تصنيف الوقائع والحوادث المسجلة</h5>
+          <div style="height:135px;"><canvas id="grAvChart2"></canvas></div>
         </div>
       </div>
 
-      <div style="font-weight:bold;color:#003366;margin-bottom:4px;font-size:11.5px;">حصر وتصنيف المخاطر (حالات عدم المطابقة المعلقة وما تم تلافيه):</div>
-      <ol style="line-height:1.6;font-size:10.5px;margin:0 0 8px 0;padding-right:20px;">
-        ${afCur.list.length ? afCur.list.map(f => `<li><b>${f.category} - ${f.item}</b> (${f.location}) — <span style="color:#003366;">الإجراء التصحيحي:</span> ${f.note} <b style="color:${f.closed ? '#28a745' : '#dc3545'};">[${f.closed ? 'تم' : 'معلق'}]</b></li>`).join('') : '<li>لا توجد حالات عدم مطابقة مسجلة خلال الشهر.</li>'}
-      </ol>
-      <div style="font-weight:bold;font-size:11.5px;">• الحوادث: <span style="color:#28a745;">${accCur === 0 ? 'لا يوجد' : accCur}</span></div>
+      <table class="gr-tbl" style="font-size:9px;margin-bottom:4px;">
+        <thead><tr><th style="width:5%;">م</th><th style="width:37%;">وصف الخطر / عدم المطابقة</th><th style="width:14%;">المكان</th><th style="width:16%;">الإدارة / الجهة</th><th style="width:18%;">الإجراء التصحيحي</th><th style="width:10%;">الحالة</th></tr></thead>
+        <tbody>${grFindingsRowsHtml}</tbody>
+      </table>
       </div>
       ${pageFooterBanner(2, 10)}
     </div>
@@ -3281,9 +3340,11 @@ async function generateConsolidatedMonthlyReport() {
   if (Object.keys(gI).length === 0) {
     incSectionHtml = `<div style="background:#e8f5e9;border:1.5px solid #28a745;padding:30px;border-radius:8px;text-align:center;margin:25px 0;"><i class="fa-solid fa-shield-halved" style="color:#28a745;font-size:3rem;margin-bottom:10px;"></i><h3 style="color:#155724;margin:0 0 6px 0;">سجل آمن 100%</h3><p style="color:#28a745;margin:0;font-weight:bold;font-size:12px;">لم يتم تسجيل أي حوادث أو وقائع في منطقة التحركات الجوية خلال شهر ${mAr}.</p></div>`;
   } else {
+    incSectionHtml += `<p style="font-weight:bold;color:#003366;margin:0 0 6px 0;font-size:11.5px;">تم حصر عدد ( ${String(incCurList.length).padStart(2, '0')} ) وقائع كالتالي:</p>`;
+    incSectionHtml += `<table class="gr-tbl" style="margin-bottom:6px;"><thead><tr><th style="width:8%;">مسلسل</th><th style="width:42%;">تصنيف الواقعة</th><th style="width:15%;">التاريخ</th><th style="width:23%;">الإدارة / الجهة المسئولة</th><th style="width:12%;">الإجمالي</th></tr></thead></table>`;
     let cIdx = 1;
     for (let ct in gI) {
-      incSectionHtml += `<div style="background:#003366;color:#fff;font-weight:bold;padding:6px 12px;margin-top:10px;border-radius:4px;display:flex;justify-content:space-between;font-size:11px;direction:ltr;"><span>${ct} (${cIdx})</span><span>Count: ${gI[ct].length}</span></div><table class="gr-tbl" style="direction:ltr;text-align:left;margin-bottom:12px;"><thead><tr><th style="width:6%;">Seq</th><th style="width:54%;">Description / Action Taken</th><th style="width:15%;">Date</th><th style="width:25%;">Flight Information</th></tr></thead><tbody>`;
+      incSectionHtml += `<div style="background:#003366;color:#fff;font-weight:bold;padding:6px 12px;margin-top:8px;border-radius:4px;display:flex;justify-content:space-between;font-size:11px;direction:ltr;"><span>${ct} (${cIdx})</span><span>الإجمالي: ${String(gI[ct].length).padStart(2, '0')}</span></div><table class="gr-tbl" style="direction:ltr;text-align:left;margin-bottom:12px;"><thead><tr><th style="width:6%;">Seq</th><th style="width:54%;">Description / Action Taken</th><th style="width:15%;">Date</th><th style="width:25%;">Airline / Local Agent</th></tr></thead><tbody>`;
       gI[ct].forEach((i, x) => {
         let dt = normalizeDateStr(i.Date);
         let ds = i.Description ? i.Description.replace(/\n/g, '<br>') : '-';
@@ -3325,12 +3386,19 @@ async function generateConsolidatedMonthlyReport() {
   });
   mH += `</tbody></table>`;
 
-  let cH = `<div style="direction:ltr;text-align:left;"><h5 style="color:#003366;margin:6px 0;font-size:11px;">Captain Comments & Observations:</h5><table class="gr-tbl" style="direction:ltr;text-align:left;font-size:9px;"><thead><tr><th style="width:15%;">Airline</th><th style="width:12%;">FLT NO</th><th style="width:12%;">Type</th><th style="width:12%;">Date</th><th style="width:12%;">REG</th><th style="width:37%;">Comments</th></tr></thead><tbody>`;
+  let cH = `<div style="direction:ltr;text-align:left;"><div style="font-weight:900;font-style:italic;color:#003366;font-size:10.5px;margin-bottom:4px;">Total of survey been held on ${mEngName} are ${survCur.length}</div><h5 style="color:#003366;margin:4px 0;font-size:10.5px;">Captain Comments & Observations:</h5><table class="gr-tbl" style="direction:ltr;text-align:left;font-size:8.5px;"><thead><tr><th style="width:15%;">Airline NAME</th><th style="width:11%;">FLTNO</th><th style="width:11%;">Type</th><th style="width:17%;">Date & Time</th><th style="width:11%;">REG</th><th style="width:35%;">Captain Comments</th></tr></thead><tbody>`;
   if (cL.length === 0) cH += `<tr><td colspan="6" style="padding:6px;text-align:center;color:#777;">No comments recorded for this month.</td></tr>`;
   else cL.forEach(s => {
     let cmt = s.Captain_Comments || '-';
     let cmtDir = /[\u0600-\u06FF]/.test(cmt) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-    cH += `<tr><td style="font-weight:bold;">${s.CAR || '-'}</td><td>${s.Flight_NO || '-'}</td><td>${s.TYPE || '-'}</td><td dir="ltr">${normalizeDateStr(s.Date)}</td><td>${s.REG || '-'}</td><td style="${cmtDir}">${cmt}</td></tr>`;
+    let dPart = normalizeDateStr(s.Date);
+    let tPart = s.Time ? String(s.Time).trim() : '';
+    if (tPart.includes('T')) {
+      let dtObj = new Date(tPart);
+      tPart = !isNaN(dtObj.getTime()) ? dtObj.toISOString().substring(11, 16) : '';
+    }
+    let dtDisp = tPart ? `${dPart} ${tPart.substring(0, 5)}` : dPart;
+    cH += `<tr><td style="font-weight:bold;">${s.CAR || '-'}</td><td>${s.Flight_NO || '-'}</td><td>${s.TYPE || '-'}</td><td dir="ltr">${dtDisp}</td><td>${s.REG || '-'}</td><td style="${cmtDir}">${cmt}</td></tr>`;
   });
   cH += `</tbody></table></div>`;
 
@@ -3363,9 +3431,14 @@ async function generateConsolidatedMonthlyReport() {
         </thead>
         <tbody>
           ${fodTableRowsHtml}
-          <tr style="background:#f0f4f8;font-weight:bold;"><td colspan="3" style="text-align:left;padding:9px;">Total Weight</td><td style="padding:9px;color:#003366;">${fodTotPlastic.toFixed(3)} kg</td><td style="padding:9px;color:#003366;">${fodTotMetal.toFixed(3)} kg</td><td style="padding:9px;color:#28a745;font-size:12px;">${fodCur.toFixed(3)} kg</td></tr>
+          <tr style="background:#f0f4f8;font-weight:bold;"><td colspan="3" style="text-align:center;padding:9px;">Total</td><td style="padding:9px;color:#003366;">${fodTotPlastic.toFixed(3)} kg</td><td style="padding:9px;color:#003366;">${fodTotMetal.toFixed(3)} kg</td><td style="padding:9px;color:#28a745;font-size:12px;">${fodCur.toFixed(3)} kg</td></tr>
         </tbody>
       </table>
+
+      <div style="background:#fafafa;border:1px solid #ddd;padding:10px;border-radius:6px;text-align:center;margin-top:16px;">
+        <h5 style="color:#003366;margin:0 0 8px 0;font-size:11.5px;font-weight:900;">التحليل البياني لكميات الأجسام الغريبة (F.O.D) حسب المنطقة والنوع (kg)</h5>
+        <div style="height:220px;"><canvas id="grAvFodChart"></canvas></div>
+      </div>
 
       </div>
       ${pageFooterBanner(6, 10)}
@@ -3541,17 +3614,75 @@ async function generateConsolidatedMonthlyReport() {
 
   const intTickOpts = { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } };
 
-  // 1. رسوم سلامة المطارات (الصفحة 2)
+  // 1. رسوم سلامة المطارات (الصفحة 2: المخاطر تفصيلي + المخاطر طبقاً للإدارة + الوقائع)
+  const ctxAvHaz = document.getElementById('grAvHazardsChart')?.getContext('2d');
+  if (ctxAvHaz) {
+    let hazLabels = afCur.list.map(f => {
+      let lbl = (f.note && String(f.note).replace(/الملاحظة:\s*/g, '').replace(/\s*-\s*الإجراء:.*$/g, '').trim()) || f.item;
+      return lbl.length > 32 ? lbl.substring(0, 30) + '...' : lbl;
+    });
+    let hazOpen = afCur.list.map(f => f.closed ? 0 : 1);
+    let hazClosed = afCur.list.map(f => f.closed ? 1 : 0);
+    let hazTotal = afCur.list.map(() => 1);
+    if (hazLabels.length === 0) {
+      hazLabels = ['لا توجد مخاطر']; hazOpen = [0]; hazClosed = [0]; hazTotal = [0];
+    } else {
+      hazLabels.push('الإجمالي');
+      hazOpen.push(afCur.open);
+      hazClosed.push(afCur.closed);
+      hazTotal.push(afCur.total);
+    }
+    grChartInstances.push(new Chart(ctxAvHaz, {
+      type: 'bar',
+      data: {
+        labels: hazLabels,
+        datasets: [
+          { label: 'معلق', data: hazOpen, backgroundColor: '#ff0000', borderRadius: 2 },
+          { label: 'تم', data: hazClosed, backgroundColor: '#00b050', borderRadius: 2 },
+          { label: 'الإجمالي', data: hazTotal, backgroundColor: '#a6a6a6', borderRadius: 2 }
+        ]
+      },
+      plugins: [grBarValueLabelPlugin],
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9, weight: 'bold' } } } },
+        scales: { y: { beginAtZero: true, suggestedMax: Math.max(4, afCur.total + 1), ticks: { stepSize: 1 } }, x: { ticks: { font: { size: 8, weight: 'bold' } } } }
+      }
+    }));
+  }
+
   const ctxAv1 = document.getElementById('grAvChart1')?.getContext('2d');
   if (ctxAv1) {
-    const dKeys = Object.keys(afCur.deptOpenMap);
+    let dKeys = Object.keys(afCur.deptStats || {});
+    let dOpen = dKeys.map(k => afCur.deptStats[k].open);
+    let dClosed = dKeys.map(k => afCur.deptStats[k].closed);
+    let dTotal = dKeys.map(k => afCur.deptStats[k].total);
+    if (dKeys.length === 0) {
+      dKeys = ['لا توجد مخالفات']; dOpen = [0]; dClosed = [0]; dTotal = [0];
+    } else {
+      dKeys.push('الإجمالي');
+      dOpen.push(afCur.open);
+      dClosed.push(afCur.closed);
+      dTotal.push(afCur.total);
+    }
     grChartInstances.push(new Chart(ctxAv1, {
       type: 'bar',
       data: {
-        labels: dKeys.length ? dKeys : ['لا توجد مخالفات معلقة'],
-        datasets: [{ label: 'المخاطر طبقاً للإدارة', data: dKeys.length ? Object.values(afCur.deptOpenMap) : [0], backgroundColor: '#003366', borderRadius: 4 }]
+        labels: dKeys,
+        datasets: [
+          { label: 'معلق', data: dOpen, backgroundColor: '#ff0000', borderRadius: 2 },
+          { label: 'تم', data: dClosed, backgroundColor: '#00b050', borderRadius: 2 },
+          { label: 'الإجمالي', data: dTotal, backgroundColor: '#a6a6a6', borderRadius: 2 }
+        ]
       },
-      options: intTickOpts
+      plugins: [grBarValueLabelPlugin],
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9, weight: 'bold' } } } },
+        scales: { y: { beginAtZero: true, suggestedMax: Math.max(4, afCur.total + 1), ticks: { stepSize: 1 } } }
+      }
     }));
   }
 
@@ -3560,13 +3691,32 @@ async function generateConsolidatedMonthlyReport() {
   const ctxAv2 = document.getElementById('grAvChart2')?.getContext('2d');
   if (ctxAv2) {
     const iKeys = Object.keys(iTC);
+    const iVals = iKeys.length ? Object.values(iTC) : [0];
     grChartInstances.push(new Chart(ctxAv2, {
       type: 'bar',
       data: {
         labels: iKeys.length ? iKeys : ['لا توجد وقائع'],
-        datasets: [{ label: 'الوقائع', data: iKeys.length ? Object.values(iTC) : [0], backgroundColor: '#dc3545', borderRadius: 4 }]
+        datasets: [{ label: 'الوقائع', data: iVals, backgroundColor: '#dc3545', borderRadius: 4 }]
       },
-      options: intTickOpts
+      plugins: [grBarValueLabelPlugin],
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, suggestedMax: Math.max(3, ...iVals) + 1, ticks: { stepSize: 1 } } } }
+    }));
+  }
+
+  // رسم FOD (الصفحة 6)
+  const ctxAvFod = document.getElementById('grAvFodChart')?.getContext('2d');
+  if (ctxAvFod) {
+    grChartInstances.push(new Chart(ctxAvFod, {
+      type: 'bar',
+      data: {
+        labels: grFodLabels,
+        datasets: [
+          { label: 'Plastic (kg)', data: grFodPlasticArr, backgroundColor: '#003366', borderRadius: 3 },
+          { label: 'Metal (kg)', data: grFodMetalArr, backgroundColor: '#fd7e14', borderRadius: 3 }
+        ]
+      },
+      plugins: [grBarValueLabelPlugin],
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
     }));
   }
 
