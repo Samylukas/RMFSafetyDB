@@ -28,13 +28,12 @@ jobs:
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
 
-      - name: 5. Prepare Web Assets & Safety Logo App Icon (Zero Python Dependencies)
+      - name: 5. Prepare Web Assets & Safety Logo App Icon
         run: |
           mkdir -p www resources
           cp *.html *.js style.css manifest.json sw.js www/ 2>/dev/null || true
           cp *.png *.jpg *.mp4 www/ 2>/dev/null || true
 
-          # تجهيز أيقونة التطبيق 1024x1024 وشاشة البدء 2732x2732 مباشرة باستخدام ImageMagick المدمج في أوبونتو بدون الحاجة لـ Python/PIL
           if [ -f "app-icon-1024.png" ]; then
             cp "app-icon-1024.png" resources/icon.png
           elif command -v convert >/dev/null 2>&1 && [ -f "wmremove-transformed-removebg-preview.png" ]; then
@@ -51,7 +50,7 @@ jobs:
             cp resources/icon.png resources/splash.png
           fi
 
-      - name: 6. Initialize Capacitor & Apply Safety Logo Icon to Android APK
+      - name: 6. Initialize Capacitor & Fix Kotlin Dependencies
         run: |
           cat << 'EOF' > package.json
           {
@@ -77,7 +76,20 @@ jobs:
           rm -rf android
           npx cap add android
 
-          # توليد وتطبيق شعار إدارة السلامة على كافة أيقونات أندرويد العادية والدائرية (Adaptive Icons)
+          # توحيد إصدارات kotlin-stdlib لمنع خطأ Duplicate class أثناء بناء APK
+          cat << 'EOF' >> android/build.gradle
+
+          allprojects {
+              configurations.all {
+                  resolutionStrategy.eachDependency { DependencyResolveDetails details ->
+                      if (details.requested.group == 'org.jetbrains.kotlin' && details.requested.name.startsWith('kotlin-stdlib')) {
+                          details.useVersion '1.8.22'
+                      }
+                  }
+              }
+          }
+          EOF
+
           npx @capacitor/assets generate --android --iconBackgroundColor '#0b1320' --iconBackgroundColorDark '#0b1320' --splashBackgroundColor '#0b1320'
 
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml || true
