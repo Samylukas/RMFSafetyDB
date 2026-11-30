@@ -28,48 +28,38 @@ jobs:
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
 
-      - name: 5. Prepare Web Assets & Generate App Icon from Safety Logo
+      - name: 5. Prepare Web Assets & Safety Logo App Icon
         run: |
           mkdir -p www resources
           cp index.html script.js style.css manifest.json sw.js www/ 2>/dev/null || true
-          cp *.png *.jpg *.mp4 *.js *.html www/ 2>/dev/null || true
+          cp *.png *.jpg *.mp4 www/ 2>/dev/null || true
 
-          # توليد أيقونة التطبيق 1024x1024 وشاشة البدء من لوجو إدارة السلامة المرفوع على GitHub
-          python3 - << 'EOF'
-          import os
-          try:
-              from PIL import Image
-          except ImportError:
-              os.system("pip3 install pillow --quiet || pip install pillow --quiet")
-              from PIL import Image
+          if [ -f "app-icon-1024.png" ]; then
+            cp "app-icon-1024.png" resources/icon.png
+          elif command -v convert >/dev/null 2>&1 && [ -f "wmremove-transformed-removebg-preview.png" ]; then
+            convert "wmremove-transformed-removebg-preview.png" -resize 820x820 -background "#0b1320" -gravity center -extent 1024x1024 resources/icon.png
+          elif [ -f "app-icon-512.png" ]; then
+            cp "app-icon-512.png" resources/icon.png
+          else
+            cp "wmremove-transformed-removebg-preview.png" resources/icon.png
+          fi
 
-          src_logo = "wmremove-transformed-removebg-preview.png"
-          if not os.path.exists(src_logo) and os.path.exists("app-icon-512.png"):
-              src_logo = "app-icon-512.png"
-
-          im = Image.open(src_logo).convert("RGBA")
-          bg = Image.new("RGBA", (1024, 1024), (11, 19, 32, 255))
-          target = 820
-          scale = min(target / im.width, target / im.height)
-          nw, nh = int(im.width * scale), int(im.height * scale)
-          resized = im.resize((nw, nh), Image.LANCZOS)
-          bg.alpha_composite(resized, ((1024 - nw) // 2, (1024 - nh) // 2))
-          bg.save("resources/icon.png", "PNG")
-
-          splash = Image.new("RGBA", (2732, 2732), (11, 19, 32, 255))
-          sp_scale = min(1100 / im.width, 1100 / im.height)
-          sw, sh = int(im.width * sp_scale), int(im.height * sp_scale)
-          sp_res = im.resize((sw, sh), Image.LANCZOS)
-          splash.alpha_composite(sp_res, ((2732 - sw) // 2, (2732 - sh) // 2))
-          splash.save("resources/splash.png", "PNG")
-          print("App Icon & Splash generated successfully from:", src_logo)
-          EOF
+          if command -v convert >/dev/null 2>&1; then
+            convert resources/icon.png -resize 1024x1024 -background "#0b1320" -gravity center -extent 2732x2732 resources/splash.png
+          else
+            cp resources/icon.png resources/splash.png
+          fi
 
       - name: 6. Initialize Capacitor & Apply Safety Logo Icon to Android APK
         run: |
-          if [ ! -f package.json ]; then
-            npm init -y
-          fi
+          cat << 'EOF' > package.json
+          {
+            "name": "rmf-safety-app",
+            "version": "1.0.0",
+            "private": true
+          }
+          EOF
+
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/assets --save-dev
 
           cat << 'EOF' > capacitor.config.json
@@ -83,13 +73,9 @@ jobs:
           }
           EOF
 
-          if [ ! -d android ]; then
-            npx cap add android
-          else
-            npx cap sync android
-          fi
+          rm -rf android
+          npx cap add android
 
-          # تطبيق شعار إدارة السلامة على كافة أيقونات أندرويد العادية والدائرية (Adaptive Icons)
           npx @capacitor/assets generate --android --iconBackgroundColor '#0b1320' --iconBackgroundColorDark '#0b1320' --splashBackgroundColor '#0b1320'
 
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml || true
