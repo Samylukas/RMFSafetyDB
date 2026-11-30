@@ -635,7 +635,7 @@ async function generateConsolidatedMonthlyReport() {
     let pDisp = i.isF ? i.p.toFixed(3) + " KG" : (i.pad ? String(i.p).padStart(2, '0') : i.p.toLocaleString());
     let cDisp = i.isF ? i.c.toFixed(3) + " KG" : (i.pad ? String(i.c).padStart(2, '0') : i.c.toLocaleString());
     let trend = formatGrTrendBadge(i.c, i.p, i.hb, i.u, i.pad);
-    return `<tr><td style="text-align:right;font-weight:bold;padding-right:10px;">${i.l}</td><td dir="ltr" style="white-space:nowrap;">${pDisp}</td><td dir="ltr" style="font-weight:bold;background:#f9fbfd;white-space:nowrap;">${cDisp}</td><td style="white-space:nowrap;">${trend}</td></tr>`;
+    return `<tr><td style="text-align:right !important;font-weight:bold;padding-right:12px !important;">${i.l}</td><td dir="ltr" style="white-space:nowrap;">${pDisp}</td><td dir="ltr" style="font-weight:bold;background:#f9fbfd;white-space:nowrap;">${cDisp}</td><td style="white-space:nowrap;">${trend}</td></tr>`;
   }).join('');
 
   const grFindingsRowsHtml = afCur.list.length === 0
@@ -661,7 +661,7 @@ async function generateConsolidatedMonthlyReport() {
       <p style="font-weight:bold;color:#003366;margin-bottom:6px;font-size:11.5px;">أتشرف بالعرض على سيادتكم أهم مؤشرات الأداء لكل قسم بالإدارة كالتالي:</p>
       <div class="gr-hdr-banner"><span>1. إدارة سلامة المطارات — أولاً: مؤشرات الأداء العامة لمنطقة التحركات الجوية</span><span>Airport Safety Department</span></div>
       <table class="gr-tbl" style="font-size:9.5px;margin-bottom:10px;">
-        <thead><tr><th style="width:46%;text-align:right;padding-right:10px;">البيان</th><th style="width:17%;">${pmAr}</th><th style="width:17%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
+        <thead><tr><th style="width:46%;text-align:right !important;padding-right:12px !important;">البيان</th><th style="width:17%;">${pmAr}</th><th style="width:17%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
         <tbody>${avKpiRowsHtml}</tbody>
       </table>
 
@@ -724,37 +724,39 @@ async function generateConsolidatedMonthlyReport() {
     </div>
   `;
 
-  // الصفحة 4: إدارة سلامة المطارات (رابعاً: حصر وسجل الوقائع والحوادث المسجلة خلال الشهر)
+  // الصفحة 4: إدارة سلامة المطارات (رابعاً: حصر وسجل الوقائع والحوادث المسجلة خلال الشهر — جدول موحد برأس منضبط)
   let gI = {};
   incCurList.forEach(i => { let ct = i.Characterization ? i.Characterization.split('/')[0].trim() : 'Others'; if (!gI[ct]) gI[ct] = []; gI[ct].push(i); });
   let incSectionHtml = '';
   if (Object.keys(gI).length === 0) {
     incSectionHtml = `<div style="background:#e8f5e9;border:1.5px solid #28a745;padding:30px;border-radius:8px;text-align:center;margin:25px 0;"><i class="fa-solid fa-shield-halved" style="color:#28a745;font-size:3rem;margin-bottom:10px;"></i><h3 style="color:#155724;margin:0 0 6px 0;">سجل آمن 100%</h3><p style="color:#28a745;margin:0;font-weight:bold;font-size:12px;">لم يتم تسجيل أي حوادث أو وقائع في منطقة التحركات الجوية خلال شهر ${mAr}.</p></div>`;
   } else {
-    incSectionHtml += `<p style="font-weight:bold;color:#003366;margin:0 0 6px 0;font-size:11.5px;">تم حصر عدد ( ${String(incCurList.length).padStart(2, '0')} ) وقائع كالتالي:</p>`;
-    incSectionHtml += `<table class="gr-tbl" style="margin-bottom:6px;"><thead><tr><th style="width:8%;">مسلسل</th><th style="width:42%;">تصنيف الواقعة</th><th style="width:15%;">التاريخ</th><th style="width:23%;">الإدارة / الجهة المسئولة</th><th style="width:12%;">الإجمالي</th></tr></thead></table>`;
+    incSectionHtml += `<p style="font-weight:bold;color:#003366;margin:0 0 8px 0;font-size:11.5px;text-align:right;">تم حصر عدد ( ${String(incCurList.length).padStart(2, '0')} ) وقائع كالتالي:</p>`;
+    incSectionHtml += `<table class="gr-tbl" dir="rtl" style="direction:rtl;margin-bottom:12px;"><thead><tr><th style="width:7%;">مسلسل</th><th style="width:50%;">تصنيف الواقعة (الوصف والإجراء المتخذ)</th><th style="width:13%;">التاريخ</th><th style="width:21%;">الإدارة / الجهة المسئولة</th><th style="width:9%;">الإجمالي</th></tr></thead><tbody>`;
     let cIdx = 1;
     for (let ct in gI) {
-      incSectionHtml += `<div style="background:#003366;color:#fff;font-weight:bold;padding:6px 12px;margin-top:8px;border-radius:4px;display:flex;justify-content:space-between;font-size:11px;direction:ltr;"><span>${ct} (${cIdx})</span><span>الإجمالي: ${String(gI[ct].length).padStart(2, '0')}</span></div><table class="gr-tbl" style="direction:ltr;text-align:left;margin-bottom:12px;"><thead><tr><th style="width:6%;">Seq</th><th style="width:54%;">Description / Action Taken</th><th style="width:15%;">Date</th><th style="width:25%;">Airline / Local Agent</th></tr></thead><tbody>`;
+      let grpCount = String(gI[ct].length).padStart(2, '0');
+      incSectionHtml += `<tr style="background:#e6eef7;"><td colspan="4" style="background:#e6eef7;color:#003366;font-weight:900;padding:7px 12px;text-align:left !important;direction:ltr;font-size:11px;border:1px solid #b0c4de;">${cIdx}- ${escModHtml(ct)}</td><td style="background:#e6eef7;color:#003366;font-weight:900;text-align:center !important;font-size:11.5px;border:1px solid #b0c4de;" dir="ltr">${grpCount}</td></tr>`;
       gI[ct].forEach((i, x) => {
         let dt = normalizeDateStr(i.Date);
-        let ds = i.Description ? i.Description.replace(/\n/g, '<br>') : '-';
-        let ac = i.Action_Taken ? i.Action_Taken.replace(/\n/g, '<br>') : '-';
-        let dsDir = /[\u0600-\u06FF]/.test(ds) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-        let acDir = /[\u0600-\u06FF]/.test(ac) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-        let fInfo = `<b>Airline:</b> ${i.CAR || '-'}<br><b>Local Agent:</b> ${i.Equipment_Owned || '-'}<br><b>FLT NO:</b> ${i.Flight_No || '-'}<br><b>REG:</b> ${i.REG || '-'}`;
-        incSectionHtml += `<tr><td style="font-weight:bold;">0${x + 1}</td><td style="padding:7px 9px;"><div style="text-align:center;margin-bottom:2px;"><strong style="color:#003366;text-decoration:underline;font-size:10px;">الوصف / Description</strong></div><div style="${dsDir} margin-bottom:8px;line-height:1.4;font-size:9.5px;">${ds}</div><div style="text-align:center;margin-bottom:2px;"><strong style="color:#28a745;text-decoration:underline;font-size:10px;">الإجراء المتخذ / Action Taken</strong></div><div style="${acDir} line-height:1.4;font-size:9.5px;color:#155724;">${ac}</div></td><td style="font-weight:bold;">${dt}</td><td style="text-align:left;line-height:1.5;font-size:9px;">${fInfo}</td></tr>`;
+        let ds = i.Description ? escModHtml(i.Description).replace(/\n/g, '<br>') : '-';
+        let ac = i.Action_Taken ? escModHtml(i.Action_Taken).replace(/\n/g, '<br>') : '-';
+        let dsDir = /[\u0600-\u06FF]/.test(ds) ? 'direction:rtl;text-align:right !important;' : 'direction:ltr;text-align:left !important;';
+        let acDir = /[\u0600-\u06FF]/.test(ac) ? 'direction:rtl;text-align:right !important;' : 'direction:ltr;text-align:left !important;';
+        let fInfo = `<b>Airline:</b> ${escModHtml(i.CAR || '-')}<br><b>Local Agent:</b> ${escModHtml(i.Equipment_Owned || '-')}<br><b>FLT NO:</b> ${escModHtml(i.Flight_No || '-')}<br><b>REG:</b> ${escModHtml(i.REG || '-')}`;
+        let totalCell = x === 0 ? `<td rowspan="${gI[ct].length}" style="text-align:center !important;vertical-align:middle;font-weight:900;color:#003366;background:#f9fbfd;font-size:11px;" dir="ltr">${grpCount}</td>` : '';
+        incSectionHtml += `<tr><td style="font-weight:bold;vertical-align:middle;" dir="ltr">0${x + 1}</td><td style="padding:7px 9px;vertical-align:middle;"><div style="text-align:center;margin-bottom:3px;"><strong style="color:#003366;text-decoration:underline;font-size:10px;">الوصف / Description</strong></div><div style="${dsDir} margin-bottom:8px;line-height:1.45;font-size:9.5px;">${ds}</div><div style="text-align:center;margin-bottom:3px;"><strong style="color:#28a745;text-decoration:underline;font-size:10px;">الإجراء المتخذ / Action Taken</strong></div><div style="${acDir} line-height:1.45;font-size:9.5px;color:#155724;">${ac}</div></td><td style="font-weight:bold;vertical-align:middle;white-space:nowrap;" dir="ltr">${escModHtml(dt)}</td><td style="text-align:left !important;direction:ltr;vertical-align:middle;line-height:1.55;font-size:9.5px;padding:6px 8px;">${fInfo}</td>${totalCell}</tr>`;
       });
-      incSectionHtml += `</tbody></table>`;
       cIdx++;
     }
+    incSectionHtml += `</tbody></table>`;
   }
 
   const pageAv3 = `
     <div class="gr-page">
       ${pageHeaderBanner()}
       <div class="gr-page-body">
-      <div class="gr-hdr-banner"><span>1. إدارة سلامة المطارات — رابعاً: حصر وسجل الوقائع والحوادث المسجلة خلال الشهر</span><span>إجمالي الوقائع: ${incCurList.length}</span></div>
+      <div class="gr-hdr-banner"><span>1. إدارة سلامة المطارات — رابعاً: حصر وسجل الوقائع والحوادث المسجلة خلال الشهر</span><span>إجمالي الوقائع: ${String(incCurList.length).padStart(2, '0')}</span></div>
       ${incSectionHtml}
       </div>
       ${pageFooterBanner(4, 10)}
@@ -826,10 +828,7 @@ async function generateConsolidatedMonthlyReport() {
         </tbody>
       </table>
 
-      <div style="background:#fafafa;border:1px solid #ddd;padding:10px;border-radius:6px;text-align:center;margin-top:16px;">
-        <h5 style="color:#003366;margin:0 0 8px 0;font-size:11.5px;font-weight:900;">التحليل البياني لكميات الأجسام الغريبة (F.O.D) حسب المنطقة والنوع (kg)</h5>
-        <div style="height:220px;"><canvas id="grAvFodChart"></canvas></div>
-      </div>
+
 
       </div>
       ${pageFooterBanner(6, 10)}
@@ -855,9 +854,9 @@ async function generateConsolidatedMonthlyReport() {
       if (r.p === r.c) badge = `<span style="color:#0d6efd;font-weight:bold;direction:ltr;display:inline-flex;align-items:center;gap:5px;">00 <i class="fa-solid fa-arrow-right"></i></span>`;
       else if (r.c === 'مطابق') badge = `<span style="color:#28a745;font-weight:bold;direction:ltr;display:inline-flex;align-items:center;gap:5px;">${r.c} <i class="fa-solid fa-arrow-up"></i></span>`;
       else badge = `<span style="color:#dc3545;font-weight:bold;direction:ltr;display:inline-flex;align-items:center;gap:5px;">${r.c} <i class="fa-solid fa-arrow-down"></i></span>`;
-      return `<tr><td style="text-align:right;font-weight:bold;padding-right:12px;">${r.l}</td><td>${r.p}</td><td style="font-weight:bold;background:#f9fbfd;">${r.c}</td><td>${badge}</td></tr>`;
+      return `<tr><td style="text-align:right !important;font-weight:bold;padding-right:12px !important;">${r.l}</td><td>${r.p}</td><td style="font-weight:bold;background:#f9fbfd;">${r.c}</td><td>${badge}</td></tr>`;
     }
-    return `<tr><td style="text-align:right;font-weight:bold;padding-right:12px;">${r.l}</td><td style="white-space:nowrap;">${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;white-space:nowrap;">${String(r.c).padStart(2,'0')}</td><td style="white-space:nowrap;">${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`;
+    return `<tr><td style="text-align:right !important;font-weight:bold;padding-right:12px !important;">${r.l}</td><td style="white-space:nowrap;">${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;white-space:nowrap;">${String(r.c).padStart(2,'0')}</td><td style="white-space:nowrap;">${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`;
   }).join('');
 
   const pageCd = `
@@ -866,7 +865,7 @@ async function generateConsolidatedMonthlyReport() {
       <div class="gr-page-body">
       <div class="gr-hdr-banner" style="background:#dc3545;"><span>2. قسم سلامة الحماية المدنية</span><span>Civil Defense & ARFF</span></div>
       <table class="gr-tbl">
-        <thead><tr><th style="text-align:right;width:48%;padding-right:12px;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
+        <thead><tr><th style="text-align:right !important;width:48%;padding-right:12px !important;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
         <tbody>${cdKpiRows}</tbody>
       </table>
       <div style="height:175px;background:#fafafa;border:1px solid #ddd;padding:6px;border-radius:6px;margin-bottom:12px;"><canvas id="grCdCompareChart"></canvas></div>
@@ -895,7 +894,7 @@ async function generateConsolidatedMonthlyReport() {
     { l: "الوقائع", p: Number(oshPrev.kpis?.incidents || 0), c: Number(oshCur.kpis?.incidents || 0), hb: false },
     { l: "إصابات العمل", p: Number(oshPrev.kpis?.workInjuries || 0), c: Number(oshCur.kpis?.workInjuries || 0), hb: false },
     { l: "الاجتماعات", p: Number(oshPrev.kpis?.meetings || 0), c: Number(oshCur.kpis?.meetings || 0), hb: true }
-  ].map(r => `<tr><td style="text-align:right;font-weight:bold;padding-right:12px;">${r.l}</td><td>${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;">${String(r.c).padStart(2,'0')}</td><td>${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`).join('');
+  ].map(r => `<tr><td style="text-align:right !important;font-weight:bold;padding-right:12px !important;">${r.l}</td><td>${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;">${String(r.c).padStart(2,'0')}</td><td>${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`).join('');
 
   const pageOsh = `
     <div class="gr-page">
@@ -903,7 +902,7 @@ async function generateConsolidatedMonthlyReport() {
       <div class="gr-page-body">
       <div class="gr-hdr-banner" style="background:#fd7e14;"><span>3. قسم السلامة والصحة المهنية</span><span>Occupational Safety & Health</span></div>
       <table class="gr-tbl">
-        <thead><tr><th style="text-align:right;width:48%;padding-right:12px;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
+        <thead><tr><th style="text-align:right !important;width:48%;padding-right:12px !important;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
         <tbody>${oshKpiRows}</tbody>
       </table>
       <div style="height:175px;background:#fafafa;border:1px solid #ddd;padding:6px;border-radius:6px;margin-bottom:12px;"><canvas id="grOshDeptChart"></canvas></div>
@@ -933,7 +932,7 @@ async function generateConsolidatedMonthlyReport() {
     { l: "الحالات والمخاطر البيئية التي تم تلافيها", p: Number(envPrev.kpis?.rectifiedEnv || 0), c: Number(envCur.kpis?.rectifiedEnv || 0), hb: true },
     { l: "إجمالي الحالات والمخاطر البيئية", p: envTotalPrev, c: envTotalCur, hb: false },
     { l: "الاجتماعات", p: Number(envPrev.kpis?.meetingsEnv || 0), c: Number(envCur.kpis?.meetingsEnv || 0), hb: true }
-  ].map(r => `<tr><td style="text-align:right;font-weight:bold;padding-right:12px;">${r.l}</td><td>${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;">${String(r.c).padStart(2,'0')}</td><td>${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`).join('');
+  ].map(r => `<tr><td style="text-align:right !important;font-weight:bold;padding-right:12px !important;">${r.l}</td><td>${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;">${String(r.c).padStart(2,'0')}</td><td>${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`).join('');
 
   const pageEnv = `
     <div class="gr-page">
@@ -941,7 +940,7 @@ async function generateConsolidatedMonthlyReport() {
       <div class="gr-page-body">
       <div class="gr-hdr-banner" style="background:#28a745;"><span>4. قسم البيئة ومكافحة مخاطر الحياة البرية</span><span>Environment & Wildlife</span></div>
       <table class="gr-tbl">
-        <thead><tr><th style="text-align:right;width:48%;padding-right:12px;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
+        <thead><tr><th style="text-align:right !important;width:48%;padding-right:12px !important;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
         <tbody>${envKpiRows}</tbody>
       </table>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
@@ -967,7 +966,7 @@ async function generateConsolidatedMonthlyReport() {
     { l: "تفتيشات السلامة والمراجعات العامة (Safety Audits & Inspections)", p: genAuditsPrev, c: genAuditsCur, hb: true },
     { l: "دورات التوعية والتدريب العام (Safety Awareness & Training Courses)", p: genCoursesPrev, c: genCoursesCur, hb: true },
     { l: "الاجتماعات التنسيقية للإدارة العامة (General Department Meetings)", p: genMeetingsPrev, c: genMeetingsCur, hb: true }
-  ].map(r => `<tr><td style="text-align:right;font-weight:bold;padding-right:12px;">${r.l}</td><td>${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;">${String(r.c).padStart(2,'0')}</td><td>${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`).join('');
+  ].map(r => `<tr><td style="text-align:right !important;font-weight:bold;padding-right:12px !important;">${r.l}</td><td>${String(r.p).padStart(2,'0')}</td><td style="font-weight:bold;background:#f9fbfd;">${String(r.c).padStart(2,'0')}</td><td>${formatGrTrendBadge(r.c, r.p, r.hb, "", true)}</td></tr>`).join('');
 
   const pageGenAndRecs = `
     <div class="gr-page">
@@ -975,7 +974,7 @@ async function generateConsolidatedMonthlyReport() {
       <div class="gr-page-body">
       <div class="gr-hdr-banner" style="background:#17a2b8;"><span>5. الملاحظات العامة والأنشطة المشتركة للإدارة العامة للسلامة والمطابقة ككل</span><span>General Department Activities</span></div>
       <table class="gr-tbl">
-        <thead><tr><th style="text-align:right;width:48%;padding-right:12px;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
+        <thead><tr><th style="text-align:right !important;width:48%;padding-right:12px !important;">البيان (الشهر السابق / الحالي)</th><th style="width:16%;">${pmAr}</th><th style="width:16%;">${mAr}</th><th style="width:20%;">الفرق والاتجاه</th></tr></thead>
         <tbody>${genKpiRows}</tbody>
       </table>
       ${genNotesText ? `<div style="background:#f0f8ff;border-right:4px solid #17a2b8;padding:10px 14px;border-radius:6px;font-size:11.5px;font-weight:bold;color:#003366;margin-bottom:18px;"><b>ملاحظات عامة على الإدارة:</b> ${genNotesText}</div>` : ''}
@@ -1094,22 +1093,7 @@ async function generateConsolidatedMonthlyReport() {
     }));
   }
 
-  // رسم FOD (الصفحة 6)
-  const ctxAvFod = document.getElementById('grAvFodChart')?.getContext('2d');
-  if (ctxAvFod) {
-    grChartInstances.push(new Chart(ctxAvFod, {
-      type: 'bar',
-      data: {
-        labels: grFodLabels,
-        datasets: [
-          { label: 'Plastic (kg)', data: grFodPlasticArr, backgroundColor: '#003366', borderRadius: 3 },
-          { label: 'Metal (kg)', data: grFodMetalArr, backgroundColor: '#fd7e14', borderRadius: 3 }
-        ]
-      },
-      plugins: [grBarValueLabelPlugin],
-      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
-    }));
-  }
+
 
   // 2. رسوم مؤشرات الأداء التشغيلية YTD (الصفحة 3)
   const mNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];

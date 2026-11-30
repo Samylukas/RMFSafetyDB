@@ -391,7 +391,6 @@ let chartInstances = {};
 let monthlyChart1 = null;
 let monthlyChart2 = null;
 let monthlyChart3 = null;
-let mrFodChartInstance = null;
 let mrSurveyAirChartInstance = null;
 let mrSurveyEvalChartInstance = null;
 let mrSpiTrendInstance = null;
@@ -2925,9 +2924,11 @@ async function generateFullMonthlyReport() {
     .mr-page { padding: 28px 24px !important; background: #ffffff !important; border: 1px solid #e2e8f0 !important; border-radius: 8px !important; margin-bottom: 24px !important; box-shadow: 0 4px 15px rgba(0,0,0,0.04) !important; box-sizing: border-box !important; }
     .mr-section-header { background: #003366 !important; color: #ffffff !important; padding: 8px 14px !important; border-radius: 6px !important; font-size: 13px !important; font-weight: bold !important; margin-bottom: 14px !important; display: flex !important; justify-content: space-between !important; align-items: center !important; }
     .mr-table { width: 100% !important; border-collapse: collapse !important; font-size: 10px !important; margin-bottom: 14px !important; }
-    .mr-table th { background: #f0f4f8 !important; color: #003366 !important; font-weight: bold !important; border: 1px solid #b0c4de !important; padding: 6px 5px !important; text-align: center !important; }
-    .mr-table td { border: 1px solid #dcdcdc !important; padding: 5px 7px !important; text-align: center !important; }
-    canvas#mrChartHazards, canvas#mrChart1, canvas#mrChart2, canvas#mrFodChart, canvas#mrSurveyAirChart, canvas#mrSurveyEvalChart { width: 100% !important; height: 205px !important; max-height: 205px !important; display: block !important; }
+    .mr-table th { background: #003366; color: #ffffff; font-weight: bold !important; border: 1px solid #1a4a75 !important; padding: 7px 6px !important; text-align: center; }
+    .mr-table td { border: 1px solid #dcdcdc !important; padding: 5px 7px !important; text-align: center; }
+    .mr-table th.mr-align-right, .mr-table td.mr-align-right { text-align: right !important; padding-right: 12px !important; }
+    .mr-table th.mr-align-left, .mr-table td.mr-align-left { text-align: left !important; padding-left: 8px !important; }
+    canvas#mrChartHazards, canvas#mrChart1, canvas#mrChart2, canvas#mrSurveyAirChart, canvas#mrSurveyEvalChart { width: 100% !important; height: 205px !important; max-height: 205px !important; display: block !important; }
     canvas#mrSpiTrendChart { width: 100% !important; height: 175px !important; max-height: 175px !important; display: block !important; }
     canvas#mrSpiCatChart, canvas#mrSpiApronChart, canvas#mrSpiWfChart, canvas#mrSpiReportsChart { width: 100% !important; height: 165px !important; max-height: 165px !important; display: block !important; }
   `;
@@ -2991,7 +2992,7 @@ async function generateFullMonthlyReport() {
     let tH = formatTrendDifference(d, i.h, i.u);
     let cD = i.isF ? i.c.toFixed(3) + " " + i.u : (i.pad ? String(i.c).padStart(2, '0') : i.c.toLocaleString());
     let pD = i.isF ? i.p.toFixed(3) + " " + i.u : (i.pad ? String(i.p).padStart(2, '0') : i.p.toLocaleString());
-    kpRows += `<tr><td style="border: 1px solid #dcdcdc; padding: 6px 10px; text-align: right; font-weight: bold; font-size: 10.5px;">${i.l}</td><td style="border: 1px solid #dcdcdc; padding: 6px; direction: ltr; font-size: 10.5px;">${pD}</td><td style="border: 1px solid #dcdcdc; padding: 6px; direction: ltr; font-weight: bold; background: #f9fbfd; font-size: 10.5px;">${cD}</td><td style="border: 1px solid #dcdcdc; padding: 6px; text-align: center; font-size: 10.5px;">${tH}</td></tr>`;
+    kpRows += `<tr><td class="mr-align-right" style="border: 1px solid #dcdcdc; padding: 6px 12px; text-align: right !important; font-weight: bold; font-size: 10.5px;">${i.l}</td><td style="border: 1px solid #dcdcdc; padding: 6px; direction: ltr; font-size: 10.5px;">${pD}</td><td style="border: 1px solid #dcdcdc; padding: 6px; direction: ltr; font-weight: bold; background: #f9fbfd; font-size: 10.5px;">${cD}</td><td style="border: 1px solid #dcdcdc; padding: 6px; text-align: center; font-size: 10.5px;">${tH}</td></tr>`;
   });
 
   const findingsTableHtml = cUF.list.length === 0
@@ -3002,10 +3003,10 @@ async function generateFullMonthlyReport() {
         let cleanAct = (f.action || '').replace(/\[تم تلافي الملحوظة.*?\]/g, '').trim() || (f.closed ? 'تم التلافي والإغلاق' : 'قيد المتابعة');
         return `<tr>
           <td style="font-weight:bold;">0${idx + 1}</td>
-          <td style="text-align:right;font-weight:bold;">${descDisplay}</td>
+          <td class="mr-align-right" style="text-align:right !important;font-weight:bold;">${descDisplay}</td>
           <td>${f.location}</td>
           <td><b>${f.dept}</b></td>
-          <td style="text-align:right;">${cleanAct}</td>
+          <td class="mr-align-right" style="text-align:right !important;">${cleanAct}</td>
           <td><span style="background:${f.closed ? '#28a745' : '#dc3545'};color:#fff;padding:2px 8px;border-radius:10px;font-weight:bold;font-size:9.5px;">${f.closed ? 'تم ✔' : 'معلق'}</span></td>
         </tr>`;
       }).join('');
@@ -3013,7 +3014,7 @@ async function generateFullMonthlyReport() {
   let p2Html = `
     <div class="mr-page">
       <div class="mr-section-header"><span>أولاً: عام — مؤشرات الأداء العامة لمنطقة التحركات الجوية</span><span style="font-size: 10.5px; opacity: 0.9;">${pmArabicName} / ${mArabicName}</span></div>
-      <div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table"><thead><tr><th style="width: 44%; text-align: right; padding-right: 12px;">البيان</th><th style="width: 18%;">${pmArabicName}</th><th style="width: 18%;">${mArabicName}</th><th style="width: 20%;">الفرق</th></tr></thead><tbody>${kpRows}</tbody></table></div>
+      <div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" dir="rtl"><thead><tr><th class="mr-align-right" style="width: 44%; text-align: right !important; padding-right: 12px !important;">البيان</th><th style="width: 18%;">${pmArabicName}</th><th style="width: 18%;">${mArabicName}</th><th style="width: 20%;">الفرق</th></tr></thead><tbody>${kpRows}</tbody></table></div>
 
       <div class="mr-section-header" style="margin-top: 18px;"><span>ثانياً: الحصر التفصيلي — المخالفات والأخطار</span><span style="font-size: 10.5px; opacity: 0.9;">إجمالي المخاطر: ${cUF.t} (معلق: ${cUF.o} | تم: ${cUF.c})</span></div>
 
@@ -3057,7 +3058,7 @@ async function generateFullMonthlyReport() {
     </div>
   `;
 
-  // 4. الصفحة الرابعة: حصر بالوقائع والحوادث (مطابق لهيكل جدول حصر الوقائع في التقرير المعتمد)
+  // 4. الصفحة الرابعة: حصر بالوقائع والحوادث (جدول موحد برأس منضبط مطابق للنموذج الرسمي)
   let iLHtml = '';
   let gI = {};
   cS.incList.forEach(i => { let ct = i.Characterization ? i.Characterization.split('/')[0].trim() : 'Others'; if (!gI[ct]) gI[ct] = []; gI[ct].push(i); });
@@ -3065,21 +3066,25 @@ async function generateFullMonthlyReport() {
   if (Object.keys(gI).length === 0) {
     iLHtml = `<div style="background: #e8f5e9; border: 1.5px solid #28a745; padding: 30px; border-radius: 8px; text-align: center; margin: 30px 0;"><i class="fa-solid fa-shield-halved" style="color: #28a745; font-size: 3rem; margin-bottom: 10px;"></i><h3 style="color: #155724; margin: 0 0 6px 0;">سجل آمن 100%</h3><p style="color: #28a745; margin: 0; font-weight: bold; font-size: 12px;">لم يتم تسجيل أي حوادث أو وقائع في منطقة التحركات الجوية خلال شهر ${mArabicName}.</p></div>`;
   } else {
-    iLHtml += `<p style="font-weight:bold;color:#003366;margin:0 0 8px 0;font-size:12px;">تم حصر عدد ( ${String(cS.incList.length).padStart(2, '0')} ) وقائع كالتالي:</p>`;
-    iLHtml += `<table class="mr-table" style="margin-bottom:8px;"><thead><tr style="background:#003366;color:#fff;"><th style="width:8%;">مسلسل</th><th style="width:42%;">تصنيف الواقعة</th><th style="width:15%;">التاريخ</th><th style="width:23%;">الإدارة / الجهة المسئولة</th><th style="width:12%;">الإجمالي</th></tr></thead></table>`;
+    iLHtml += `<p style="font-weight:bold;color:#003366;margin:0 0 8px 0;font-size:12px;text-align:right;">تم حصر عدد ( ${String(cS.incList.length).padStart(2, '0')} ) وقائع كالتالي:</p>`;
+    iLHtml += `<div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" dir="rtl" style="direction: rtl; margin-bottom: 12px;"><thead><tr><th style="width: 7%; background:#003366; color:#fff;">مسلسل</th><th style="width: 50%; background:#003366; color:#fff;">تصنيف الواقعة (الوصف والإجراء المتخذ)</th><th style="width: 13%; background:#003366; color:#fff;">التاريخ</th><th style="width: 21%; background:#003366; color:#fff;">الإدارة / الجهة المسئولة</th><th style="width: 9%; background:#003366; color:#fff;">الإجمالي</th></tr></thead><tbody>`;
+    let cIdx = 1;
     for (let ct in gI) {
-      iLHtml += `<div style="background: #003366; color: #fff; font-weight: bold; padding: 6px 12px; margin-top: 8px; border-radius: 4px; display: flex; justify-content: space-between; font-size: 11px; direction: ltr;"><span>${ct}</span><span>الإجمالي: ${String(gI[ct].length).padStart(2, '0')}</span></div><div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: left; margin-bottom: 12px;"><thead><tr><th style="width: 6%; text-align: center;">Seq</th><th style="width: 54%; text-align: center;">Description / Action Taken</th><th style="width: 15%; text-align: center;">Date</th><th style="width: 25%; text-align: center;">Airline / Local Agent</th></tr></thead><tbody>`;
+      let grpCount = String(gI[ct].length).padStart(2, '0');
+      iLHtml += `<tr style="background:#e6eef7;"><td colspan="4" style="background:#e6eef7; color:#003366; font-weight:900; padding:7px 12px; text-align:left !important; direction:ltr; font-size:11px; border:1px solid #b0c4de !important;">${cIdx}- ${window.escapeHtml(ct)}</td><td style="background:#e6eef7; color:#003366; font-weight:900; text-align:center !important; font-size:11.5px; border:1px solid #b0c4de !important;" dir="ltr">${grpCount}</td></tr>`;
       gI[ct].forEach((i, x) => {
         let dt = i.Date ? String(i.Date).split('T')[0] : '';
-        let ds = i.Description ? i.Description.replace(/\n/g, '<br>') : '-';
-        let ac = i.Action_Taken ? i.Action_Taken.replace(/\n/g, '<br>') : '-';
-        let dsDir = /[؀-ۿ]/.test(ds) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-        let acDir = /[؀-ۿ]/.test(ac) ? 'direction:rtl;text-align:right;' : 'direction:ltr;text-align:left;';
-        let fInfo = `<b>Airline:</b><br>${i.CAR || '-'}<br><b>Local Agent:</b><br>${i.Equipment_Owned || '-'}<br><b>FLT NO:</b> ${i.Flight_No || '-'}<br><b>REG:</b> ${i.REG || '-'}`;
-        iLHtml += `<tr><td style="text-align: center; font-weight: bold; vertical-align: middle; font-size: 11px;">0${x + 1}</td><td style="padding: 8px 10px; vertical-align: middle;"><div style="margin-bottom: 3px;"><strong style="color: #003366; text-decoration: underline; font-size: 10px;">Description:</strong></div><div style="${dsDir} margin-bottom: 10px; line-height: 1.45; font-size: 9.5px;">${ds}</div><div style="margin-bottom: 3px;"><strong style="color: #28a745; text-decoration: underline; font-size: 10px;">Action Taken:</strong></div><div style="${acDir} line-height: 1.45; font-size: 9.5px; color: #155724;">${ac}</div></td><td style="text-align: center; vertical-align: middle; font-weight: bold;">${dt}</td><td style="text-align: left; vertical-align: middle; line-height: 1.5; font-size: 9.5px;">${fInfo}</td></tr>`;
+        let ds = i.Description ? window.escapeHtml(i.Description).replace(/\n/g, '<br>') : '-';
+        let ac = i.Action_Taken ? window.escapeHtml(i.Action_Taken).replace(/\n/g, '<br>') : '-';
+        let dsDir = /[؀-ۿ]/.test(ds) ? 'direction:rtl;text-align:right !important;' : 'direction:ltr;text-align:left !important;';
+        let acDir = /[؀-ۿ]/.test(ac) ? 'direction:rtl;text-align:right !important;' : 'direction:ltr;text-align:left !important;';
+        let fInfo = `<b>Airline:</b> ${window.escapeHtml(i.CAR || '-')}<br><b>Local Agent:</b> ${window.escapeHtml(i.Equipment_Owned || '-')}<br><b>FLT NO:</b> ${window.escapeHtml(i.Flight_No || '-')}<br><b>REG:</b> ${window.escapeHtml(i.REG || '-')}`;
+        let totalCell = x === 0 ? `<td rowspan="${gI[ct].length}" style="text-align:center !important; vertical-align:middle; font-weight:900; color:#003366; background:#f9fbfd; font-size:11px;" dir="ltr">${grpCount}</td>` : '';
+        iLHtml += `<tr><td style="text-align: center !important; font-weight: bold; vertical-align: middle; font-size: 11px;" dir="ltr">0${x + 1}</td><td style="padding: 8px 10px; vertical-align: middle;"><div style="text-align: center; margin-bottom: 4px;"><strong style="color: #003366; text-decoration: underline; font-size: 10px;">الوصف / Description</strong></div><div style="${dsDir} margin-bottom: 10px; line-height: 1.45; font-size: 9.5px;">${ds}</div><div style="text-align: center; margin-bottom: 4px;"><strong style="color: #28a745; text-decoration: underline; font-size: 10px;">الإجراء المتخذ / Action Taken</strong></div><div style="${acDir} line-height: 1.45; font-size: 9.5px; color: #155724;">${ac}</div></td><td style="text-align: center !important; vertical-align: middle; font-weight: bold; white-space: nowrap;" dir="ltr">${window.escapeHtml(dt)}</td><td style="text-align: left !important; direction: ltr; vertical-align: middle; line-height: 1.55; font-size: 9.5px; padding: 6px 8px;">${fInfo}</td>${totalCell}</tr>`;
       });
-      iLHtml += `</tbody></table></div>`;
+      cIdx++;
     }
+    iLHtml += `</tbody></table></div>`;
   }
 
   let p4Html = `<div class="mr-page"><div class="mr-section-header"><span>رابعاً: حصر بالوقائع والحوادث المسجلة خلال الشهر</span><span style="font-size: 10.5px; opacity: 0.9;">إجمالي الوقائع: ${String(cS.inc + cS.acc).padStart(2, '0')}</span></div>${iLHtml}</div>`;
@@ -3096,7 +3101,7 @@ async function generateFullMonthlyReport() {
 
   let mH = `<div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: center; font-size: 8.5px; margin-bottom: 6px;"><thead><tr style="background: #003366; color: #fff;"><th style="padding: 4px 6px; text-align: left; width: 40%; background: #003366; color: #fff;">Evaluation Criteria</th><th style="padding: 4px; background: #28a745; color: #fff; width: 12%;">Excellent</th><th style="padding: 4px; background: #ffc107; color: #000; width: 12%;">Good</th><th style="padding: 4px; background: #dc3545; color: #fff; width: 12%;">Poor</th><th style="padding: 4px; background: #6c757d; color: #fff; width: 12%;">N/A</th><th style="padding: 4px; background: #1a2a6c; color: #fff; width: 12%;">Blank</th></tr></thead><tbody>`;
   criteriaList.forEach(c => {
-    mH += `<tr><td style="padding: 3px 6px; text-align: left; font-weight: bold; background: #fbfbfb;">${c}</td><td style="padding: 3px; color: ${mS["Excellent"][c] > 0 ? '#28a745' : '#bbb'}; font-weight: bold;">${mS["Excellent"][c] || 0}</td><td style="padding: 3px; color: ${mS["Good"][c] > 0 ? '#ffc107' : '#bbb'}; font-weight: bold;">${mS["Good"][c] || 0}</td><td style="padding: 3px; color: ${mS["Poor"][c] > 0 ? '#dc3545' : '#bbb'}; font-weight: bold;">${mS["Poor"][c] || 0}</td><td style="padding: 3px; color: #777;">${mS["N/A"][c] || 0}</td><td style="padding: 3px; color: #777;">${mS["Blank"][c] || 0}</td></tr>`;
+    mH += `<tr><td class="mr-align-left" style="padding: 3px 6px; text-align: left !important; font-weight: bold; background: #fbfbfb;">${c}</td><td style="padding: 3px; color: ${mS["Excellent"][c] > 0 ? '#28a745' : '#bbb'}; font-weight: bold;">${mS["Excellent"][c] || 0}</td><td style="padding: 3px; color: ${mS["Good"][c] > 0 ? '#ffc107' : '#bbb'}; font-weight: bold;">${mS["Good"][c] || 0}</td><td style="padding: 3px; color: ${mS["Poor"][c] > 0 ? '#dc3545' : '#bbb'}; font-weight: bold;">${mS["Poor"][c] || 0}</td><td style="padding: 3px; color: #777;">${mS["N/A"][c] || 0}</td><td style="padding: 3px; color: #777;">${mS["Blank"][c] || 0}</td></tr>`;
   });
   mH += `</tbody></table><div style="text-align:left;direction:ltr;font-weight:900;font-style:italic;color:#003366;font-size:11.5px;margin-bottom:10px;">Total of survey been held on ${mOnlyEng} are ${cS.surv.length}</div></div>`;
 
@@ -3142,7 +3147,7 @@ async function generateFullMonthlyReport() {
     fodChartMetal.push(Number(met.toFixed(3)));
     let lastRec = matching.length > 0 ? matching[matching.length - 1] : null;
     let dD = lastRec && (lastRec.Date || lastRec.date) ? String(lastRec.Date || lastRec.date).split('T')[0] : '---';
-    fR += `<tr><td style="padding: 8px;" dir="ltr">${dD}</td><td style="padding: 8px; text-align: left; font-weight: bold;">${loc.loc}</td><td style="padding: 8px;">${loc.area}</td><td style="padding: 8px;">${p > 0 ? p.toFixed(3) + ' kg' : '---'}</td><td style="padding: 8px;">${met > 0 ? met.toFixed(3) + ' kg' : '---'}</td><td style="padding: 8px; font-weight: bold;">${(p + met) > 0 ? (p + met).toFixed(3) + ' kg' : '---'}</td></tr>`;
+    fR += `<tr><td style="padding: 8px;" dir="ltr">${dD}</td><td class="mr-align-left" style="padding: 8px; text-align: left !important; font-weight: bold;">${loc.loc}</td><td style="padding: 8px;">${loc.area}</td><td style="padding: 8px;">${p > 0 ? p.toFixed(3) + ' kg' : '---'}</td><td style="padding: 8px;">${met > 0 ? met.toFixed(3) + ' kg' : '---'}</td><td style="padding: 8px; font-weight: bold;">${(p + met) > 0 ? (p + met).toFixed(3) + ' kg' : '---'}</td></tr>`;
   });
 
   let p6Html = `
@@ -3150,10 +3155,7 @@ async function generateFullMonthlyReport() {
       <div class="mr-section-header"><span>سادساً: حصر وتصنيف الأجسام الغريبة (4- F.O.D Collected and Classifications)</span><span style="font-size: 10.5px; opacity: 0.9;">F.O.D Collected for ${mEngName}</span></div>
       <div style="width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="mr-table" style="direction: ltr; text-align: center; font-size: 10px;"><thead><tr><th rowspan="2" style="width: 15%;">Day</th><th rowspan="2" style="width: 32%; text-align: left;">Location</th><th rowspan="2" style="width: 15%;">Area in square meter</th><th colspan="2" style="width: 24%;">FOD quantity</th><th rowspan="2" style="width: 14%;">Total</th></tr><tr><th>Plastic</th><th>Metal</th></tr></thead><tbody>${fR}<tr style="background: #f0f4f8; font-weight: bold;"><td colspan="3" style="text-align: center; padding: 10px;">Total</td><td style="padding: 10px; color: #003366;">${tp.toFixed(3)} kg</td><td style="padding: 10px; color: #003366;">${tm.toFixed(3)} kg</td><td style="padding: 10px; color: #28a745; font-size: 12px;">${(tp + tm).toFixed(3)} kg</td></tr></tbody></table></div>
 
-      <div style="background: #fafafa; border: 1px solid #ddd; padding: 10px; border-radius: 6px; text-align: center; margin-top: 14px;">
-        <h5 style="color: #003366; margin: 0 0 6px 0; font-size: 11px; font-weight: 900;">التحليل البياني لكميات الأجسام الغريبة (F.O.D) حسب الموقع والنوع (kg)</h5>
-        <canvas id="mrFodChart"></canvas>
-      </div>
+
 
       <div style="margin-top: 32px; display: flex; justify-content: space-between; align-items: flex-end; border-top: 1.5px solid #003366; padding-top: 14px; direction: ltr;">
         <div style="text-align: left;">
@@ -3174,7 +3176,6 @@ async function generateFullMonthlyReport() {
   if (monthlyChart1) monthlyChart1.destroy();
   if (monthlyChart2) monthlyChart2.destroy();
   if (monthlyChart3) monthlyChart3.destroy();
-  if (mrFodChartInstance) mrFodChartInstance.destroy();
   Chart.defaults.font.family = "'Cairo', sans-serif";
 
   // 1. رسم المخاطر (كل بند على حدة: معلق / تم / الإجمالي + الإجمالي)
@@ -3268,22 +3269,7 @@ async function generateFullMonthlyReport() {
     });
   }
 
-  // رسم FOD
-  let cFodEl = document.getElementById('mrFodChart');
-  if (cFodEl) {
-    mrFodChartInstance = new Chart(cFodEl.getContext('2d'), {
-      type: 'bar',
-      data: {
-        labels: fodChartLabels,
-        datasets: [
-          { label: 'Plastic (kg)', data: fodChartPlastic, backgroundColor: '#003366', borderRadius: 3 },
-          { label: 'Metal (kg)', data: fodChartMetal, backgroundColor: '#fd7e14', borderRadius: 3 }
-        ]
-      },
-      plugins: [rmfBarValueLabelPlugin],
-      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
-    });
-  }
+
 
   const mNames = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const ytdMonths = mNames.slice(0, mInt);
