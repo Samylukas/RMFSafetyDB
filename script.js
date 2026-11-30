@@ -1103,16 +1103,104 @@ async function switchScheduleLang(lang) {
   await renderPdfSmart(targetDoc);
 }
 
+window.currentScheduleZoom = 100;
+window.isScheduleFullscreen = false;
+
+window.applyScheduleZoom = function (newZoom) {
+  const clamped = Math.min(400, Math.max(75, Math.round(newZoom)));
+  window.currentScheduleZoom = clamped;
+  const track = document.getElementById('pdf-pages-track');
+  const lbl = document.getElementById('pdf-zoom-label');
+  if (track) {
+    track.style.width = clamped + '%';
+  }
+  if (lbl) {
+    lbl.innerText = clamped + '%';
+  }
+};
+
+window.changeScheduleZoom = function (delta) {
+  window.applyScheduleZoom((window.currentScheduleZoom || 100) + delta);
+};
+
+window.resetScheduleZoom = function () {
+  window.applyScheduleZoom(100);
+  const vp = document.getElementById('pdf-scroll-viewport');
+  if (vp) { vp.scrollTop = 0; vp.scrollLeft = 0; }
+};
+
+window.toggleScheduleFullscreen = function () {
+  const container = document.getElementById('pdf-viewer-container');
+  const btn = document.getElementById('pdf-fullscreen-btn');
+  if (!container) return;
+  window.isScheduleFullscreen = !window.isScheduleFullscreen;
+  if (window.isScheduleFullscreen) {
+    container.style.cssText = 'position:fixed;inset:0;width:100vw;height:100dvh;z-index:999990;background:#323639;border:none;border-radius:0;display:flex;flex-direction:column;overflow:hidden;';
+    if (btn) btn.innerHTML = '<i class="fa-solid fa-compress"></i> تصغير الشاشة';
+  } else {
+    container.style.cssText = 'width:100%;height:78vh;border:2px solid #003366;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;background:#525659;';
+    if (btn) btn.innerHTML = '<i class="fa-solid fa-expand"></i> ملء الشاشة';
+  }
+};
+
+function bindScheduleTouchZoom(viewportEl) {
+  if (!viewportEl || viewportEl.dataset.zoomBound === '1') return;
+  viewportEl.dataset.zoomBound = '1';
+
+  let initialPinchDist = null;
+  let initialZoom = 100;
+  let lastTapTime = 0;
+
+  viewportEl.addEventListener('touchstart', function (e) {
+    if (e.touches && e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      initialPinchDist = Math.hypot(dx, dy);
+      initialZoom = window.currentScheduleZoom || 100;
+    } else if (e.touches && e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapTime < 280) {
+        e.preventDefault();
+        const nextZ = (window.currentScheduleZoom || 100) < 160 ? 200 : 100;
+        window.applyScheduleZoom(nextZ);
+      }
+      lastTapTime = now;
+    }
+  }, { passive: false });
+
+  viewportEl.addEventListener('touchmove', function (e) {
+    if (e.touches && e.touches.length === 2 && initialPinchDist) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (initialPinchDist > 10) {
+        const ratio = dist / initialPinchDist;
+        window.applyScheduleZoom(initialZoom * ratio);
+      }
+    }
+  }, { passive: false });
+
+  viewportEl.addEventListener('touchend', function (e) {
+    if (!e.touches || e.touches.length < 2) {
+      initialPinchDist = null;
+    }
+  });
+}
+
 async function renderPdfSmart(targetDoc) {
   window.currentActiveDoc = targetDoc;
   const container = document.getElementById('pdf-viewer-container');
   const iframe = document.getElementById('schedule-iframe');
-  const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.isMobileAppOrDevice();
 
   const binaryStr = atob(targetDoc.pdfBase64);
   const byteNumbers = new Uint8Array(binaryStr.length);
   for (let i = 0; i < binaryStr.length; i++) {
     byteNumbers[i] = binaryStr.charCodeAt(i);
+  }
+  if (window.currentPdfBlobUrl) {
+    try { URL.revokeObjectURL(window.currentPdfBlobUrl); } catch (e) {}
   }
   const blob = new Blob([byteNumbers], { type: 'application/pdf' });
   const blobUrl = URL.createObjectURL(blob);
@@ -1120,54 +1208,100 @@ async function renderPdfSmart(targetDoc) {
   window.currentPdfFileName = targetDoc.fileName || 'Flight_Schedule.pdf';
 
   if (!isMobile && iframe) {
+    container.style.display = 'block';
     iframe.style.display = 'block';
     let oldCanvasBox = document.getElementById('pdf-canvas-viewer');
     if (oldCanvasBox) oldCanvasBox.style.display = 'none';
     iframe.src = blobUrl;
   } else {
     if (iframe) iframe.style.display = 'none';
+    if (container) {
+      container.style.display = 'flex';
+      container.style.flexDirection = 'column';
+      container.style.height = window.isScheduleFullscreen ? '100dvh' : '78vh';
+    }
+
     let canvasBox = document.getElementById('pdf-canvas-viewer');
     if (!canvasBox) {
       canvasBox = document.createElement('div');
       canvasBox.id = 'pdf-canvas-viewer';
-      canvasBox.style.cssText = 'width:100%;height:100%;overflow-y:auto;padding:8px;box-sizing:border-box;background:#525659;text-align:center;-webkit-overflow-scrolling:touch;';
+      canvasBox.setAttribute('dir', 'ltr');
+      canvasBox.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;background:#525659;direction:ltr;overflow:hidden;';
       container.appendChild(canvasBox);
     }
-    canvasBox.style.display = 'block';
-    canvasBox.innerHTML = '<div style="color:#fff;padding:25px;font-weight:bold;font-family:Cairo,sans-serif;"><i class="fa-solid fa-spinner fa-spin"></i> جاري إعداد صفحات الجدول للموبايل...</div>';
+    canvasBox.style.display = 'flex';
+    window.currentScheduleZoom = 100;
+
+    canvasBox.innerHTML = `
+      <div id="pdf-zoom-toolbar" dir="rtl" style="background:#002244;color:#fff;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(255,255,255,0.18);flex-shrink:0;font-family:Cairo,sans-serif;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" onclick="changeScheduleZoom(25)" style="background:#28a745;color:#fff;border:none;padding:5px 11px;border-radius:6px;font-weight:bold;font-size:0.9rem;cursor:pointer;font-family:Cairo,sans-serif;" title="تكبير"><i class="fa-solid fa-magnifying-glass-plus"></i> +</button>
+          <span id="pdf-zoom-label" style="min-width:48px;text-align:center;font-weight:900;font-size:0.88rem;background:rgba(255,255,255,0.14);padding:4px 8px;border-radius:5px;direction:ltr;">100%</span>
+          <button type="button" onclick="changeScheduleZoom(-25)" style="background:#e67e22;color:#fff;border:none;padding:5px 11px;border-radius:6px;font-weight:bold;font-size:0.9rem;cursor:pointer;font-family:Cairo,sans-serif;" title="تصغير"><i class="fa-solid fa-magnifying-glass-minus"></i> -</button>
+          <button type="button" onclick="resetScheduleZoom()" style="background:#17a2b8;color:#fff;border:none;padding:5px 10px;border-radius:6px;font-weight:bold;font-size:0.8rem;cursor:pointer;font-family:Cairo,sans-serif;">ملائمة</button>
+        </div>
+        <button type="button" id="pdf-fullscreen-btn" onclick="toggleScheduleFullscreen()" style="background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.35);padding:5px 10px;border-radius:6px;font-weight:bold;font-size:0.8rem;cursor:pointer;font-family:Cairo,sans-serif;">
+          ${window.isScheduleFullscreen ? '<i class="fa-solid fa-compress"></i> تصغير الشاشة' : '<i class="fa-solid fa-expand"></i> ملء الشاشة'}
+        </button>
+      </div>
+      <div id="pdf-scroll-viewport" dir="ltr" style="flex:1;width:100%;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px;box-sizing:border-box;direction:ltr;text-align:left;touch-action:pan-x pan-y;">
+        <div id="pdf-pages-track" dir="ltr" style="width:100%;min-width:100%;margin:0 auto;direction:ltr;transform-origin:top left;">
+          <div id="pdf-loading-msg" dir="rtl" style="color:#fff;padding:25px;font-weight:bold;text-align:center;font-family:Cairo,sans-serif;"><i class="fa-solid fa-spinner fa-spin"></i> جاري تجهيز جدول الرحلات بدقة عالية...</div>
+        </div>
+      </div>
+    `;
+
+    const scrollVp = document.getElementById('pdf-scroll-viewport');
+    const pagesTrack = document.getElementById('pdf-pages-track');
+    bindScheduleTouchZoom(scrollVp);
 
     try {
+      const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
       if (typeof pdfjsLib === 'undefined') {
         await new Promise((resolve, reject) => {
           let s = document.createElement('script');
-          s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js';
+          s.src = PDFJS_CDN + '/pdf.min.js';
           s.onload = resolve;
           s.onerror = reject;
           document.head.appendChild(s);
         });
       }
       if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + '/pdf.worker.min.js';
       }
-      const pdf = await pdfjsLib.getDocument({ data: byteNumbers }).promise;
-      canvasBox.innerHTML = '';
+
+      const pdf = await pdfjsLib.getDocument({
+        data: byteNumbers,
+        cMapUrl: PDFJS_CDN + '/cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: PDFJS_CDN + '/standard_fonts/',
+        enableXfa: true
+      }).promise;
+
+      pagesTrack.innerHTML = '';
+      const renderScale = Math.min(3, Math.max(2.4, (window.devicePixelRatio || 2) * 1.25));
+
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
-        const viewport = page.getViewport({ scale: 2 });
+        const viewport = page.getViewport({ scale: renderScale });
         const canvas = document.createElement('canvas');
-        canvas.style.width = '100%';
-        canvas.style.maxWidth = '100%';
-        canvas.style.height = 'auto';
-        canvas.style.marginBottom = '12px';
-        canvas.style.borderRadius = '6px';
-        canvas.style.boxShadow = '0 3px 10px rgba(0,0,0,0.3)';
-        canvas.height = viewport.height;
+        // إجبار اتجاه الرسم على LTR لمنع تكسير وانعكاس الحروف العربية والإنجليزية داخل صفحة RTL
+        canvas.setAttribute('dir', 'ltr');
+        canvas.style.cssText = 'display:block;width:100%;height:auto;margin:0 auto 12px auto;border-radius:6px;background:#ffffff;direction:ltr;box-shadow:0 3px 12px rgba(0,0,0,0.35);';
         canvas.width = viewport.width;
-        canvasBox.appendChild(canvas);
-        await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+        canvas.height = viewport.height;
+        pagesTrack.appendChild(canvas);
+
+        const ctx = canvas.getContext('2d', { alpha: false });
+        ctx.direction = 'ltr';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
       }
     } catch (err) {
-      canvasBox.innerHTML = '<div style="color:#fff;padding:20px;font-family:Cairo,sans-serif;"><p style="color:#ffcccc;">لم يتمكن الهاتف من عرض الملف داخلياً.</p><button type="button" onclick="openPdfInExternalViewer()" style="background:#28a745;color:#fff;border:none;padding:10px 20px;border-radius:6px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-arrow-up-right-from-square"></i> اضغط هنا لفتح الجدول في تطبيق الهاتف</button></div>';
+      console.error('PDF render error:', err);
+      pagesTrack.innerHTML = '<div dir="rtl" style="color:#fff;padding:20px;text-align:center;font-family:Cairo,sans-serif;"><p style="color:#ffcccc;">تعذر عرض الملف داخلياً على هذا المتصفح.</p><button type="button" onclick="openPdfInExternalViewer()" style="background:#28a745;color:#fff;border:none;padding:10px 20px;border-radius:6px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-arrow-up-right-from-square"></i> اضغط هنا لفتح الجدول في قارئ الهاتف الأصلي</button></div>';
     }
   }
 }
