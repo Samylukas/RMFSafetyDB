@@ -1,25 +1,23 @@
 /**
  * RMF Safety System - Full Offline-Ready Service Worker (V20 Modular)
  */
-const CACHE_NAME = 'rmf-safety-offline-v22';
+const CACHE_NAME = 'rmf-safety-offline-v23';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './script.js?v=2026.22',
-  './style.css?v=2026.22',
+  './script.js?v=2026.23',
+  './style.css?v=2026.23',
   './osh.html',
-  './osh.js?v=2026.22',
+  './osh.js?v=2026.23',
   './env.html',
-  './env.js?v=2026.22',
+  './env.js?v=2026.23',
   './general-report.html',
-  './general-report.js?v=2026.22',
+  './general-report.js?v=2026.23',
   './directory.html',
-  './directory.js?v=2026.22',
-  './manifest.json?v=2026.22',
-  './wmremove-transformed-removebg-preview.png',
+  './directory.js?v=2026.23',
+  './manifest.json?v=2026.23',
+  './wmremove-transformed-removebg-preview.jpg?v=2026.23',
   './LOGO-removebg-preview (1).png',
-  './app-icon-192.png',
-  './app-icon-512.png',
   'https://cdn.jsdelivr.net/npm/chart.js',
   'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',
   'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js',

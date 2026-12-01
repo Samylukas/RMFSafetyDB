@@ -144,6 +144,7 @@ html, body {
   max-height: 54px;
   width: auto;
   object-fit: contain;
+  border-radius: 8px;
 }
 
 .hdr-btn-home {
