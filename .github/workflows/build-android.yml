@@ -28,29 +28,26 @@ jobs:
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
 
-      - name: 5. Prepare Web Assets & Safety Logo App Icon
+      - name: 5. Prepare Web Assets & Full-Size Adaptive App Icon
         run: |
           mkdir -p www resources
           cp *.html *.js style.css manifest.json sw.js www/ 2>/dev/null || true
           cp *.png *.jpg *.mp4 www/ 2>/dev/null || true
 
-          if [ -f "app-icon-1024.png" ]; then
-            cp "app-icon-1024.png" resources/icon.png
-          elif command -v convert >/dev/null 2>&1 && [ -f "wmremove-transformed-removebg-preview.png" ]; then
-            convert "wmremove-transformed-removebg-preview.png" -resize 820x820 -background "#0b1320" -gravity center -extent 1024x1024 resources/icon.png
-          elif [ -f "app-icon-512.png" ]; then
-            cp "app-icon-512.png" resources/icon.png
-          else
-            cp "wmremove-transformed-removebg-preview.png" resources/icon.png
-          fi
+          # استخدام الشعار الأصلي الشفاف المرفوع على GitHub وقص الهوامش الفارغة حوله لملء الأيقونة بالكامل
+          SRC_LOGO="wmremove-transformed-removebg-preview.png"
 
-          if command -v convert >/dev/null 2>&1; then
-            convert resources/icon.png -resize 1024x1024 -background "#0b1320" -gravity center -extent 2732x2732 resources/splash.png
-          else
-            cp resources/icon.png resources/splash.png
-          fi
+          # 1) طبقة الشعار الأمامية (Foreground) بحجم 740x740 داخل 1024x1024 (تملأ منطقة الأمان في أندرويد بالكامل)
+          convert "$SRC_LOGO" -trim +repage -resize 740x740 -background none -gravity center -extent 1024x1024 resources/icon-foreground.png
 
-      - name: 6. Initialize Capacitor & Fix Kotlin Dependencies
+          # 2) طبقة الخلفية (Background) باللون الكحلي الداكن
+          convert -size 1024x1024 xc:"#0b1320" resources/icon-background.png
+
+          # 3) الأيقونة الكاملة للأجهزة القديمة وشاشة البداية
+          convert "$SRC_LOGO" -trim +repage -resize 860x860 -background "#0b1320" -gravity center -extent 1024x1024 resources/icon.png
+          convert "$SRC_LOGO" -trim +repage -resize 1150x1150 -background "#0b1320" -gravity center -extent 2732x2732 resources/splash.png
+
+      - name: 6. Initialize Capacitor & Generate Adaptive Icons
         run: |
           cat << 'EOF' > package.json
           {
@@ -76,7 +73,6 @@ jobs:
           rm -rf android
           npx cap add android
 
-          # توحيد إصدارات kotlin-stdlib لمنع خطأ Duplicate class أثناء بناء APK
           cat << 'EOF' >> android/build.gradle
 
           allprojects {
