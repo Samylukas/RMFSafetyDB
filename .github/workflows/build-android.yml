@@ -28,22 +28,46 @@ jobs:
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
 
-      - name: 5. Prepare Web Assets & App Icon from Safety Logo
+      - name: 5. Prepare Web Assets & App Icon from Safety Logo (JPG/PNG)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq imagemagick
 
           mkdir -p www resources
           cp *.html *.js style.css manifest.json sw.js www/ 2>/dev/null || true
-          cp *.png *.jpg *.mp4 www/ 2>/dev/null || true
+          cp *.png *.jpg *.jpeg *.mp4 www/ 2>/dev/null || true
 
-          SRC_LOGO="wmremove-transformed-removebg-preview.png"
+          # اكتشاف صورة الشعار تلقائياً سواء كانت JPG أو PNG
+          if [ -f "wmremove-transformed-removebg-preview.jpg" ]; then
+            SRC_LOGO="wmremove-transformed-removebg-preview.jpg"
+          elif [ -f "wmremove-transformed-removebg-preview.jpeg" ]; then
+            SRC_LOGO="wmremove-transformed-removebg-preview.jpeg"
+          elif [ -f "wmremove-transformed-removebg-preview.png" ]; then
+            SRC_LOGO="wmremove-transformed-removebg-preview.png"
+          else
+            echo "ERROR: Logo file not found!"
+            ls -la
+            exit 1
+          fi
+          echo "Using logo file: $SRC_LOGO"
 
-          # تجهيز الأيقونة من صورتك المعدّلة بحجم واضح يملأ الأيقونة
-          convert "$SRC_LOGO" -resize 780x780 -background none -gravity center -extent 1024x1024 resources/icon-foreground.png
-          convert -size 1024x1024 xc:"#0b1320" resources/icon-background.png
-          convert "$SRC_LOGO" -resize 920x920 -background "#0b1320" -gravity center -extent 1024x1024 resources/icon.png
-          convert "$SRC_LOGO" -resize 1150x1150 -background "#0b1320" -gravity center -extent 2732x2732 resources/splash.png
+          # التقاط لون خلفية الصورة تلقائياً لضمان دمج مثالي بدون حواف غريبة في أيقونة أندرويد
+          BG_HEX=$(convert "$SRC_LOGO" -format "#%[hex:u.p{2,2}]" info: | cut -c1-7)
+          if [ -z "$BG_HEX" ] || [ ${#BG_HEX} -ne 7 ]; then
+            BG_HEX="#0b1320"
+          fi
+          echo "Detected Icon Background Color: $BG_HEX"
+          echo "ICON_BG=$BG_HEX" >> $GITHUB_ENV
+
+          # 1) طبقة الشعار الأمامية (Foreground) بحجم 720x720 داخل 1024x1024 (المقاس المثالي لمنطقة الأمان في أندرويد)
+          convert "$SRC_LOGO" -resize 720x720 -background "$BG_HEX" -gravity center -extent 1024x1024 resources/icon-foreground.png
+
+          # 2) طبقة الخلفية (Background) بنفس لون خلفية صورتك
+          convert -size 1024x1024 xc:"$BG_HEX" resources/icon-background.png
+
+          # 3) الأيقونة الكاملة (تملأ المربع بالكامل) وشاشة البدء
+          convert "$SRC_LOGO" -resize 980x980 -background "$BG_HEX" -gravity center -extent 1024x1024 resources/icon.png
+          convert "$SRC_LOGO" -resize 1200x1200 -background "$BG_HEX" -gravity center -extent 2732x2732 resources/splash.png
 
       - name: 6. Initialize Capacitor & Generate Adaptive Icons
         run: |
@@ -84,7 +108,7 @@ jobs:
           }
           EOF
 
-          npx @capacitor/assets generate --android --iconBackgroundColor '#0b1320' --iconBackgroundColorDark '#0b1320' --splashBackgroundColor '#0b1320'
+          npx @capacitor/assets generate --android --iconBackgroundColor "$ICON_BG" --iconBackgroundColorDark "$ICON_BG" --splashBackgroundColor "$ICON_BG"
 
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml || true
           npx cap sync android
