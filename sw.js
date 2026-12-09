@@ -1,22 +1,22 @@
 /**
  * RMF Safety System - Full Offline-Ready Service Worker (V20 Modular)
  */
-const CACHE_NAME = 'rmf-safety-offline-v23';
+const CACHE_NAME = 'rmf-safety-offline-v24';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './script.js?v=2026.23',
-  './style.css?v=2026.23',
+  './script.js?v=2026.24',
+  './style.css?v=2026.24',
   './osh.html',
-  './osh.js?v=2026.23',
+  './osh.js?v=2026.24',
   './env.html',
-  './env.js?v=2026.23',
+  './env.js?v=2026.24',
   './general-report.html',
-  './general-report.js?v=2026.23',
+  './general-report.js?v=2026.24',
   './directory.html',
-  './directory.js?v=2026.23',
-  './manifest.json?v=2026.23',
-  './wmremove-transformed-removebg-preview.jpg?v=2026.23',
+  './directory.js?v=2026.24',
+  './manifest.json?v=2026.24',
+  './wmremove-transformed-removebg-preview.jpg?v=2026.24',
   './LOGO-removebg-preview (1).png',
   'https://cdn.jsdelivr.net/npm/chart.js',
   'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',

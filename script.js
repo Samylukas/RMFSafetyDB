@@ -457,21 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (lS) lS.style.display = 'none';
         const hdr = document.getElementById('app-header');
         if (hdr) hdr.style.display = 'flex';
-        const bBtn = document.getElementById('backToMainBtn');
-        const r = (uObj.Role || '').toLowerCase();
-        if (r.includes('safety') || r.includes('مطارات')) {
-          if (bBtn) bBtn.style.display = 'none';
-          openSection('airport-safety-dashboard');
-        } else if (r.includes('osh') || r.includes('صحة') || r.includes('مهنية')) {
-          openOshSection();
-        } else if (r.includes('env') || r.includes('بيئة') || r.includes('برية')) {
-          openEnvSection();
-        } else if (r.includes('fire') || r.includes('حماية') || r.includes('مدنية')) {
-          openCivilDefenseSection();
-        } else {
-          if (bBtn) bBtn.style.display = 'inline-block';
-          openSection('main-dashboard');
-        }
+        routeUserToDepartmentDashboard(uObj);
       } else {
         startSplashScreen();
       }
@@ -489,6 +475,34 @@ document.addEventListener('DOMContentLoaded', () => {
 function isCurrentUserAdmin() {
   const r = (currentLoggedInUser && currentLoggedInUser.Role ? currentLoggedInUser.Role : '').toLowerCase();
   return r.includes('admin');
+}
+
+function isCivilDefenseRole(roleStr) {
+  const r = String(roleStr || '').toLowerCase();
+  return r.includes('civil') || r.includes('defense') || r.includes('fire') || r.includes('arff') || r.includes('حماية') || r.includes('مدنية') || r.includes('إطفاء') || r.includes('اطفاء');
+}
+
+function routeUserToDepartmentDashboard(uObj) {
+  const bBtn = document.getElementById('backToMainBtn');
+  const r = (uObj && uObj.Role ? uObj.Role : '').toLowerCase();
+
+  if (r.includes('admin')) {
+    if (bBtn) bBtn.style.display = 'inline-block';
+    openSection('main-dashboard');
+  } else if (isCivilDefenseRole(r)) {
+    if (bBtn) bBtn.style.display = 'none';
+    openCivilDefenseSection();
+  } else if (r.includes('osh') || r.includes('صحة') || r.includes('مهنية')) {
+    openOshSection();
+  } else if (r.includes('env') || r.includes('بيئة') || r.includes('برية')) {
+    openEnvSection();
+  } else if (r.includes('safety') || r.includes('مطارات')) {
+    if (bBtn) bBtn.style.display = 'none';
+    openSection('airport-safety-dashboard');
+  } else {
+    if (bBtn) bBtn.style.display = 'inline-block';
+    openSection('main-dashboard');
+  }
 }
 
 function getCurrentActorName() {
@@ -612,25 +626,7 @@ async function login() {
       if (hdr) hdr.style.display = 'flex';
       if (err) err.style.display = 'none';
 
-      const bBtn = document.getElementById('backToMainBtn');
-      const r = (foundUser.Role || '').toLowerCase();
-
-      if (r.includes('admin')) {
-        if (bBtn) bBtn.style.display = 'inline-block';
-        openSection('main-dashboard');
-      } else if (r.includes('safety') || r.includes('مطارات')) {
-        if (bBtn) bBtn.style.display = 'none';
-        openSection('airport-safety-dashboard');
-      } else if (r.includes('osh') || r.includes('صحة') || r.includes('مهنية')) {
-        openOshSection();
-      } else if (r.includes('env') || r.includes('بيئة') || r.includes('برية')) {
-        openEnvSection();
-      } else if (r.includes('fire') || r.includes('حماية') || r.includes('مدنية')) {
-        openCivilDefenseSection();
-      } else {
-        if (bBtn) bBtn.style.display = 'inline-block';
-        openSection('main-dashboard');
-      }
+      routeUserToDepartmentDashboard(foundUser);
     } else {
       if (err) {
         err.innerText = '⚠️ ' + (data.message || 'اسم المستخدم أو كلمة المرور غير صحيحة!');
@@ -684,6 +680,10 @@ function toggleLoginPassword() {
 }
 
 function openSection(sId) {
+  if (sId === 'main-dashboard' && currentLoggedInUser && !isCurrentUserAdmin()) {
+    routeUserToDepartmentDashboard(currentLoggedInUser);
+    return;
+  }
   document.querySelectorAll('.content-area').forEach(el => el.style.display = 'none');
   const t = document.getElementById(sId);
   if (t) {
@@ -775,8 +775,8 @@ function openGenericDoc(t, bT) {
 }
 function goBackFromGenericDoc() { openSection(genericBackTarget || 'main-dashboard'); }
 function goBackToDashboard() {
-  if (currentLoggedInUser && (currentLoggedInUser.Role || '').toLowerCase().includes('safety')) {
-    openSection('airport-safety-dashboard');
+  if (currentLoggedInUser && !isCurrentUserAdmin()) {
+    routeUserToDepartmentDashboard(currentLoggedInUser);
   } else if (document.getElementById('airport-safety-dashboard') && document.getElementById('airport-safety-dashboard').style.display !== 'none') {
     openSection('airport-safety-dashboard');
   } else {
@@ -4625,8 +4625,7 @@ function openCivilDefenseSection() {
   openSection('civil-defense-section');
   const backBtn = document.getElementById('backFromCdBtn');
   if (backBtn) {
-    const r = (currentLoggedInUser && currentLoggedInUser.Role ? currentLoggedInUser.Role : '').toLowerCase();
-    backBtn.style.display = (r.includes('fire') || r.includes('حماية') || r.includes('مدنية')) ? 'none' : 'inline-block';
+    backBtn.style.display = isCurrentUserAdmin() ? 'inline-block' : 'none';
   }
   buildCdDailyFormSections();
   renderSavedCdDaily();
