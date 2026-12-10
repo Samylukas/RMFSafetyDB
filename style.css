@@ -607,6 +607,11 @@ th.rmf-sortable[data-sort-dir="desc"] .rmf-sort-btn {
   }
 }
 
+.rmf-capturing-clean .no-print-toolbar,
+.rmf-capturing-clean .rmf-sort-btn {
+  display: none !important;
+}
+
 @media print {
   .no-print-toolbar, .rmf-sort-btn {
     display: none !important;

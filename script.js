@@ -77,14 +77,16 @@ window.rmfWithDesktopWidth = async function (el, fn, targetWidth = '840px') {
   const prevMaxWidth = el.style.maxWidth;
   const prevMinWidth = el.style.minWidth;
   const prevMargin = el.style.margin;
+  el.classList.add('rmf-capturing-clean');
   el.style.width = targetWidth;
   el.style.maxWidth = targetWidth;
   el.style.minWidth = targetWidth;
   el.style.margin = '0 auto';
-  await new Promise(r => setTimeout(r, 90));
+  await new Promise(r => setTimeout(r, 100));
   try {
     return await fn();
   } finally {
+    el.classList.remove('rmf-capturing-clean');
     el.style.width = prevWidth;
     el.style.maxWidth = prevMaxWidth;
     el.style.minWidth = prevMinWidth;
@@ -301,56 +303,127 @@ window.rmfExportMultiPages = async function (pageItems, titleAr) {
 window.rmfExportElementToPdf = async function (element, filename, opt, titleAr) {
   if (!element) return;
 
-  // حقن قواعد حماية فواصل الصفحات ومنع انقسام الصفوف والجداول أثناء تصدير PDF
-  let pdfStyle = document.getElementById('rmf-pdf-export-guard');
-  if (!pdfStyle) {
-    pdfStyle = document.createElement('style');
-    pdfStyle.id = 'rmf-pdf-export-guard';
-    pdfStyle.innerHTML = `
-      .rmf-pdf-exporting .no-print-toolbar,
-      .rmf-pdf-exporting .rmf-sort-btn { display: none !important; }
-      .rmf-pdf-exporting table { width: 100% !important; border-collapse: collapse !important; table-layout: auto !important; }
-      .rmf-pdf-exporting thead { display: table-header-group !important; }
-      .rmf-pdf-exporting tr,
-      .rmf-pdf-exporting .pdf-keep-block,
-      .rmf-pdf-exporting .mr-page,
-      .rmf-pdf-exporting .gr-page { page-break-inside: avoid !important; break-inside: avoid !important; }
-      .rmf-pdf-exporting .pdf-sec-hdr { page-break-after: avoid !important; break-after: avoid !important; }
-    `;
-    document.head.appendChild(pdfStyle);
-  }
-
   const isLandscape = opt && opt.jsPDF && opt.jsPDF.orientation === 'landscape';
-  const targetWidth = isLandscape ? '1080px' : '840px';
-  const safeOpt = Object.assign({}, opt, {
-    margin: (opt && opt.margin !== undefined) ? opt.margin : [8, 8, 8, 8],
-    filename: filename,
-    image: { type: 'jpeg', quality: 0.98 },
-    html2canvas: Object.assign({ scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: isLandscape ? 1120 : 880 }, (opt && opt.html2canvas) ? opt.html2canvas : {}),
-    jsPDF: Object.assign({ unit: 'mm', format: 'a4', orientation: isLandscape ? 'landscape' : 'portrait' }, (opt && opt.jsPDF) ? opt.jsPDF : {}),
-    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-keep-block', '.mr-page', '.gr-page'] }
-  });
+  const targetWidth = isLandscape ? '1100px' : '840px';
+  const orientation = isLandscape ? 'landscape' : 'portrait';
+  const pdfW = isLandscape ? 297 : 210;
+  const pdfH = isLandscape ? 210 : 297;
+  const margin = 6;
+  const usableW = pdfW - margin * 2;
+  const usableH = pdfH - margin * 2;
+  const captureScale = window.isMobileAppOrDevice() ? 1.75 : 2;
 
-  element.classList.add('rmf-pdf-exporting');
-  try {
-    await window.rmfWithDesktopWidth(element, async () => {
-      if (!window.isMobileAppOrDevice()) {
-        await html2pdf().set(safeOpt).from(element).save();
-        return;
+  await window.rmfWithDesktopWidth(element, async () => {
+    const JsPDFCtor = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+    let pdf = null;
+    if (JsPDFCtor) {
+      pdf = new JsPDFCtor({ orientation: orientation, unit: 'mm', format: 'a4', compress: true });
+    } else {
+      pdf = await html2pdf().set({ jsPDF: { orientation: orientation, unit: 'mm', format: 'a4' } }).from(document.createElement('div')).toPdf().get('pdf');
+    }
+
+    // في حال وجود صفحات مقسمة مسبقاً (.mr-page أو .gr-page)
+    const explicitPages = element.querySelectorAll('.mr-page, .gr-page');
+    if (explicitPages && explicitPages.length > 0) {
+      for (let i = 0; i < explicitPages.length; i++) {
+        const pageCvs = await html2canvas(explicitPages[i], {
+          scale: captureScale,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
+          logging: false
+        });
+        const imgData = pageCvs.toDataURL('image/jpeg', 0.96);
+        let drawW = usableW;
+        let drawH = (pageCvs.height * drawW) / pageCvs.width;
+        if (drawH > usableH) {
+          drawH = usableH;
+          drawW = (pageCvs.width * drawH) / pageCvs.height;
+        }
+        if (i > 0) pdf.addPage('a4', orientation);
+        pdf.addImage(imgData, 'JPEG', (pdfW - drawW) / 2, margin, drawW, drawH, undefined, 'FAST');
       }
-      const pdfBlob = await html2pdf().set(safeOpt).from(element).outputPdf('blob');
-      const dataUrl = await new Promise(res => {
-        const r = new FileReader();
-        r.onload = () => res(r.result);
-        r.readAsDataURL(pdfBlob);
+    } else {
+      // قياس إحداثيات كل صف جدول وعنوان قسم لتجنب قص أي صف في منتصفه بين صفحتين
+      const elRect = element.getBoundingClientRect();
+      const avoidBoxes = [];
+      element.querySelectorAll('tr, .pdf-sec-hdr, .pdf-keep-block').forEach(node => {
+        const r = node.getBoundingClientRect();
+        if (r.height > 0 && r.height < 350) {
+          avoidBoxes.push({
+            top: (r.top - elRect.top) * captureScale,
+            bottom: (r.bottom - elRect.top) * captureScale
+          });
+        }
       });
-      const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-      await window.rmfShareFilesNative([pdfFile], titleAr || filename);
-      window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
-    }, targetWidth);
-  } finally {
-    element.classList.remove('rmf-pdf-exporting');
-  }
+
+      const fullCvs = await html2canvas(element, {
+        scale: captureScale,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        windowWidth: isLandscape ? 1160 : 900
+      });
+
+      const maxSliceH = Math.floor(fullCvs.width * (usableH / usableW));
+      let curY = 0;
+      let pageIdx = 0;
+
+      while (curY < fullCvs.height - 2) {
+        let idealCutY = curY + maxSliceH;
+        let cutY = idealCutY;
+
+        if (idealCutY >= fullCvs.height) {
+          cutY = fullCvs.height;
+        } else {
+          // البحث عن أي صف يتقاطع مع خط القطع وتقديم القطع ليصبح قبله مباشرة
+          let snappedY = idealCutY;
+          for (const box of avoidBoxes) {
+            if (box.top < idealCutY && box.bottom > idealCutY) {
+              if ((box.top - curY) > maxSliceH * 0.35 && box.top < snappedY) {
+                snappedY = Math.floor(box.top) - 2;
+              }
+            }
+          }
+          cutY = snappedY > curY + 40 ? snappedY : idealCutY;
+        }
+
+        const sliceH = Math.max(1, cutY - curY);
+        const sliceCvs = document.createElement('canvas');
+        sliceCvs.width = fullCvs.width;
+        sliceCvs.height = sliceH;
+        const sCtx = sliceCvs.getContext('2d');
+        sCtx.fillStyle = '#ffffff';
+        sCtx.fillRect(0, 0, sliceCvs.width, sliceCvs.height);
+        sCtx.drawImage(fullCvs, 0, curY, fullCvs.width, sliceH, 0, 0, fullCvs.width, sliceH);
+
+        const sliceImg = sliceCvs.toDataURL('image/jpeg', 0.96);
+        const drawH = (sliceH / fullCvs.width) * usableW;
+
+        if (pageIdx > 0) pdf.addPage('a4', orientation);
+        pdf.addImage(sliceImg, 'JPEG', margin, margin, usableW, drawH, undefined, 'FAST');
+
+        curY = cutY;
+        pageIdx++;
+      }
+    }
+
+    if (!window.isMobileAppOrDevice()) {
+      pdf.save(filename);
+      return;
+    }
+
+    const pdfBlob = pdf.output('blob');
+    const dataUrl = await new Promise(res => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.readAsDataURL(pdfBlob);
+    });
+    const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+    await window.rmfShareFilesNative([pdfFile], titleAr || filename);
+    window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
+  }, targetWidth);
 };
 
 window.rmfExportJsPdfInstance = async function (pdfInstance, filename, titleAr) {
