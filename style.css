@@ -537,3 +537,78 @@ html, body {
   .controls-buttons { justify-content: space-between; }
   .dir-btn { flex: 1; justify-content: center; }
 }
+
+
+/* ==================== أزرار الفرز الموحدة وأزرار الهيدر الإضافية (V23) ==================== */
+th.rmf-sortable {
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  transition: background 0.18s ease;
+}
+
+th.rmf-sortable:hover {
+  background-color: #004c99 !important;
+}
+
+.rmf-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 5px;
+  padding: 1px 5px;
+  font-size: 0.72rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  vertical-align: middle;
+}
+
+th.rmf-sortable[data-sort-dir="asc"] .rmf-sort-btn,
+th.rmf-sortable[data-sort-dir="desc"] .rmf-sort-btn {
+  background: #ffc107;
+  color: #000000;
+  font-weight: 900;
+}
+
+.hdr-btn-nav {
+  color: #fff;
+  border: none;
+  padding: 7px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+  font-size: 0.83rem;
+  font-family: 'Cairo', sans-serif;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: opacity 0.2s, transform 0.15s;
+}
+
+.hdr-btn-nav:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.hdr-btn-schedule {
+  background: #0d6efd;
+}
+
+.hdr-btn-directory {
+  background: #6f42c1;
+}
+
+@media (max-width: 768px) {
+  .hdr-btn-nav {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+}
+
+@media print {
+  .no-print-toolbar, .rmf-sort-btn {
+    display: none !important;
+  }
+}

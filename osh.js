@@ -1,4 +1,462 @@
 
+// =============================================================================
+// محرك التصدير والمشاركة والفرز الموحد لجميع صفحات المنظومة (V23 Universal Engine)
+// =============================================================================
+if (typeof window.getCurrentActorName !== 'function') {
+  window.getCurrentActorName = function () {
+    if (typeof currentLoggedInUser !== 'undefined' && currentLoggedInUser && currentLoggedInUser.Username) return currentLoggedInUser.Username;
+    try {
+      const u = JSON.parse(sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist') || 'null');
+      if (u && u.Username) return u.Username;
+    } catch (e) {}
+    return 'Admin';
+  };
+}
+
+if (typeof window.getRmfSessionToken !== 'function') {
+  window.getRmfSessionToken = function () {
+    try { return sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist') || ''; } catch (e) { return ''; }
+  };
+}
+
+window.isMobileAppOrDevice = function () {
+  const ua = navigator.userAgent || '';
+  const isTouchMobile = /Android|iPhone|iPad|iPod|WebView|wv|Capacitor|Cordova|Mobile/i.test(ua);
+  const isLocalhostApp = (window.location && window.location.hostname === 'localhost');
+  return isTouchMobile || isLocalhostApp;
+};
+
+window.rmfWithDesktopWidth = async function (el, fn, targetWidth = '840px') {
+  if (!el) return await fn();
+  const prevWidth = el.style.width;
+  const prevMaxWidth = el.style.maxWidth;
+  const prevMinWidth = el.style.minWidth;
+  const prevMargin = el.style.margin;
+  el.style.width = targetWidth;
+  el.style.maxWidth = targetWidth;
+  el.style.minWidth = targetWidth;
+  el.style.margin = '0 auto';
+  await new Promise(r => setTimeout(r, 90));
+  try {
+    return await fn();
+  } finally {
+    el.style.width = prevWidth;
+    el.style.maxWidth = prevMaxWidth;
+    el.style.minWidth = prevMinWidth;
+    el.style.margin = prevMargin;
+  }
+};
+
+window.rmfDataUrlToFile = function (dataUrl, filename, mimeType) {
+  try {
+    const parts = dataUrl.split(',');
+    const mime = mimeType || (parts[0].match(/:(.*?);/) || [])[1] || 'application/octet-stream';
+    const bstr = atob(parts[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) u8arr[n] = bstr.charCodeAt(n);
+    return new File([u8arr], filename, { type: mime });
+  } catch (e) {
+    return null;
+  }
+};
+
+window.rmfShareFilesNative = async function (files, titleText) {
+  try {
+    if (navigator.canShare && navigator.canShare({ files: files })) {
+      await navigator.share({
+        files: files,
+        title: titleText || 'تقرير إدارة السلامة والمطابقة',
+        text: titleText || 'مرفق التقرير الصادر من نظام إدارة السلامة والمطابقة بمطار مرسى علم الدولي'
+      });
+      return true;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return true;
+  }
+  return false;
+};
+
+window.rmfShowExportModal = function (items, modalTitle) {
+  let old = document.getElementById('rmf-mobile-export-modal');
+  if (old) old.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'rmf-mobile-export-modal';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,15,35,0.82);z-index:999999;display:flex;justify-content:center;align-items:center;padding:12px;direction:rtl;font-family:Cairo,sans-serif;';
+
+  const isMulti = items.length > 1;
+  const isPdf = items.length === 1 && items[0].mimeType === 'application/pdf';
+
+  let cardsHtml = items.map((it, idx) => {
+    const previewHtml = it.mimeType === 'application/pdf'
+      ? `<div style="padding:25px;background:#fff5f5;border:1.5px dashed #dc3545;border-radius:8px;text-align:center;margin:10px 0;">
+           <i class="fa-solid fa-file-pdf" style="font-size:3.2rem;color:#dc3545;margin-bottom:8px;"></i>
+           <div style="font-weight:900;color:#003366;font-size:0.95rem;direction:ltr;">${it.filename}</div>
+           <div style="font-size:0.8rem;color:#555;margin-top:4px;">ملف PDF جاهز للحفظ أو المشاركة على الهاتف</div>
+         </div>`
+      : `<div style="margin:8px 0;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f8fafc;text-align:center;">
+           <img src="${it.dataUrl}" alt="${it.filename}" style="max-width:100%;max-height:${isMulti ? '260px' : '52vh'};object-fit:contain;display:block;margin:0 auto;">
+         </div>`;
+
+    return `
+      <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:12px;background:#fff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-weight:bold;color:#003366;font-size:0.85rem;direction:ltr;">${it.filename}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="rmf-exp-share-one" data-idx="${idx}" style="background:#28a745;color:#fff;border:none;padding:6px 12px;border-radius:6px;font-weight:bold;font-size:0.82rem;cursor:pointer;font-family:Cairo,sans-serif;">
+              <i class="fa-solid fa-share-nodes"></i> مشاركة / حفظ
+            </button>
+            <a href="${it.dataUrl}" download="${it.filename}" style="background:#003366;color:#fff;text-decoration:none;padding:6px 12px;border-radius:6px;font-weight:bold;font-size:0.82rem;display:inline-flex;align-items:center;gap:5px;">
+              <i class="fa-solid fa-download"></i> تنزيل
+            </a>
+          </div>
+        </div>
+        ${previewHtml}
+      </div>
+    `;
+  }).join('');
+
+  overlay.innerHTML = `
+    <div style="background:#f8fafc;width:100%;max-width:640px;max-height:92vh;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
+      <div style="background:#003366;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;font-size:1rem;font-weight:900;"><i class="fa-solid fa-file-export"></i> ${modalTitle || 'تصدير وحفظ التقرير'}</h3>
+        <button type="button" id="rmf-exp-close-btn" style="background:rgba(255,255,255,0.2);color:#fff;border:none;width:32px;height:32px;border-radius:50%;font-size:1.2rem;cursor:pointer;">&times;</button>
+      </div>
+      <div style="padding:12px 14px;overflow-y:auto;flex:1;">
+        <div style="background:#e8f4fd;border-right:4px solid #003366;padding:8px 12px;border-radius:6px;font-size:0.82rem;color:#003366;font-weight:bold;margin-bottom:10px;">
+          ${isPdf
+            ? 'اضغط على (مشاركة / حفظ) لإرسال الملف أو حفظه في مدير الملفات، أو اضغط (تنزيل).'
+            : 'اضغط على (مشاركة / حفظ) لحفظ الصورة في الهاتف أو إرسالها عبر واتساب، أو اضغط مطولاً على الصورة واختر (حفظ الصورة).'}
+        </div>
+        ${isMulti ? `<div style="margin-bottom:12px;text-align:center;">
+          <button type="button" id="rmf-exp-share-all" style="background:#e67e22;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-weight:900;font-size:0.92rem;cursor:pointer;width:100%;font-family:Cairo,sans-serif;">
+            <i class="fa-solid fa-share-from-square"></i> مشاركة وحفظ جميع الصفحات (${items.length} صفحات) دفعة واحدة
+          </button>
+        </div>` : ''}
+        ${cardsHtml}
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+  document.getElementById('rmf-exp-close-btn').onclick = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+
+  overlay.querySelectorAll('.rmf-exp-share-one').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const i = Number(btn.getAttribute('data-idx'));
+      const it = items[i];
+      const f = window.rmfDataUrlToFile(it.dataUrl, it.filename, it.mimeType);
+      if (f) {
+        const ok = await window.rmfShareFilesNative([f], it.filename);
+        if (!ok) alert('اضغط على زر (تنزيل) الأزرق أو اضغط مطولاً على الصورة لحفظها في الاستوديو.');
+      }
+    });
+  });
+
+  const shareAllBtn = document.getElementById('rmf-exp-share-all');
+  if (shareAllBtn) {
+    shareAllBtn.addEventListener('click', async () => {
+      const allFiles = items.map(it => window.rmfDataUrlToFile(it.dataUrl, it.filename, it.mimeType)).filter(Boolean);
+      if (allFiles.length > 0) {
+        const ok = await window.rmfShareFilesNative(allFiles, modalTitle || 'صفحات التقرير');
+        if (!ok) alert('يمكنك مشاركة أو تنزيل كل صفحة من الأزرار أدناه.');
+      }
+    });
+  }
+};
+
+window.rmfUploadAndDownloadOnMobile = async function (dataUrl, filename, mimeType) {
+  if (!navigator.onLine) return false;
+  try {
+    const apiEndpoint = window.API_URL || (typeof API_URL !== 'undefined' ? API_URL : '');
+    if (!apiEndpoint) return false;
+    const res = await fetch(apiEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'saveExportedFile',
+        sessionToken: window.getRmfSessionToken(),
+        performedBy: window.getCurrentActorName(),
+        fileName: filename,
+        mimeType: mimeType,
+        fileData: dataUrl
+      })
+    });
+    const json = await res.json();
+    if (json && json.status === 'success' && json.downloadUrl) {
+      window.location.href = json.downloadUrl;
+      return true;
+    }
+  } catch (e) {
+    console.warn('Mobile Drive export fallback:', e);
+  }
+  return false;
+};
+
+window.rmfExportCanvas = async function (canvas, filename, titleAr) {
+  const dataUrl = canvas.toDataURL('image/png');
+  if (!window.isMobileAppOrDevice()) {
+    await new Promise(resolve => {
+      canvas.toBlob(blob => {
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); resolve(); }, 800);
+        } else {
+          resolve();
+        }
+      }, 'image/png');
+    });
+    return;
+  }
+  const okDrive = await window.rmfUploadAndDownloadOnMobile(dataUrl, filename, 'image/png');
+  if (!okDrive) {
+    const file = window.rmfDataUrlToFile(dataUrl, filename, 'image/png');
+    if (file) await window.rmfShareFilesNative([file], titleAr || filename);
+    window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'image/png' }], titleAr || filename);
+  }
+};
+
+window.rmfExportMultiPages = async function (pageItems, titleAr) {
+  if (!window.isMobileAppOrDevice()) {
+    for (let i = 0; i < pageItems.length; i++) {
+      const it = pageItems[i];
+      await new Promise(resolve => {
+        it.canvas.toBlob(blob => {
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = it.filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); resolve(); }, 500);
+          } else {
+            resolve();
+          }
+        }, 'image/png');
+      });
+    }
+    return;
+  }
+  const modalItems = pageItems.map(it => ({
+    dataUrl: it.canvas.toDataURL('image/png'),
+    filename: it.filename,
+    mimeType: 'image/png'
+  }));
+  window.rmfShowExportModal(modalItems, titleAr || 'صفحات التقرير');
+};
+
+window.rmfExportElementToPdf = async function (element, filename, opt, titleAr) {
+  if (!element) return;
+
+  // حقن قواعد حماية فواصل الصفحات ومنع انقسام الصفوف والجداول أثناء تصدير PDF
+  let pdfStyle = document.getElementById('rmf-pdf-export-guard');
+  if (!pdfStyle) {
+    pdfStyle = document.createElement('style');
+    pdfStyle.id = 'rmf-pdf-export-guard';
+    pdfStyle.innerHTML = `
+      .rmf-pdf-exporting .no-print-toolbar,
+      .rmf-pdf-exporting .rmf-sort-btn { display: none !important; }
+      .rmf-pdf-exporting table { width: 100% !important; border-collapse: collapse !important; table-layout: auto !important; }
+      .rmf-pdf-exporting thead { display: table-header-group !important; }
+      .rmf-pdf-exporting tr,
+      .rmf-pdf-exporting .pdf-keep-block,
+      .rmf-pdf-exporting .mr-page,
+      .rmf-pdf-exporting .gr-page { page-break-inside: avoid !important; break-inside: avoid !important; }
+      .rmf-pdf-exporting .pdf-sec-hdr { page-break-after: avoid !important; break-after: avoid !important; }
+    `;
+    document.head.appendChild(pdfStyle);
+  }
+
+  const isLandscape = opt && opt.jsPDF && opt.jsPDF.orientation === 'landscape';
+  const targetWidth = isLandscape ? '1080px' : '840px';
+  const safeOpt = Object.assign({}, opt, {
+    margin: (opt && opt.margin !== undefined) ? opt.margin : [8, 8, 8, 8],
+    filename: filename,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: Object.assign({ scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: isLandscape ? 1120 : 880 }, (opt && opt.html2canvas) ? opt.html2canvas : {}),
+    jsPDF: Object.assign({ unit: 'mm', format: 'a4', orientation: isLandscape ? 'landscape' : 'portrait' }, (opt && opt.jsPDF) ? opt.jsPDF : {}),
+    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-keep-block', '.mr-page', '.gr-page'] }
+  });
+
+  element.classList.add('rmf-pdf-exporting');
+  try {
+    await window.rmfWithDesktopWidth(element, async () => {
+      if (!window.isMobileAppOrDevice()) {
+        await html2pdf().set(safeOpt).from(element).save();
+        return;
+      }
+      const pdfBlob = await html2pdf().set(safeOpt).from(element).outputPdf('blob');
+      const dataUrl = await new Promise(res => {
+        const r = new FileReader();
+        r.onload = () => res(r.result);
+        r.readAsDataURL(pdfBlob);
+      });
+      const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+      await window.rmfShareFilesNative([pdfFile], titleAr || filename);
+      window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
+    }, targetWidth);
+  } finally {
+    element.classList.remove('rmf-pdf-exporting');
+  }
+};
+
+window.rmfExportJsPdfInstance = async function (pdfInstance, filename, titleAr) {
+  if (!window.isMobileAppOrDevice()) {
+    pdfInstance.save(filename);
+    return;
+  }
+  const pdfBlob = pdfInstance.output('blob');
+  const dataUrl = await new Promise(res => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.readAsDataURL(pdfBlob);
+  });
+  const okDrive = await window.rmfUploadAndDownloadOnMobile(dataUrl, filename, 'application/pdf');
+  if (!okDrive) {
+    const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+    await window.rmfShareFilesNative([pdfFile], titleAr || filename);
+    window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
+  }
+};
+
+window.rmfExportPdfBytes = async function (byteNumbers, filename, titleAr) {
+  const blob = new Blob([byteNumbers], { type: 'application/pdf' });
+  if (!window.isMobileAppOrDevice()) {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.target = '_blank';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { try { document.body.removeChild(a); URL.revokeObjectURL(blobUrl); } catch (e) {} }, 1000);
+    return;
+  }
+  const dataUrl = await new Promise(res => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.readAsDataURL(blob);
+  });
+  const pdfFile = new File([blob], filename, { type: 'application/pdf' });
+  await window.rmfShareFilesNative([pdfFile], titleAr || filename);
+  window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
+};
+
+// =============================================================================
+// محرك الفرز الذكي الموحد لرؤوس جميع الجداول في المنظومة (Universal Table Sort)
+// =============================================================================
+window.initRmfUniversalTableSort = function () {
+  const skipHeaders = ['إجراء', 'الإجراء', 'حذف', 'المستند', 'تعديل', 'عرض'];
+
+  function parseCellSortValue(rawText) {
+    const clean = String(rawText || '').replace(/^#\d+\s*/, '').trim();
+    if (!clean || clean === '-') return { type: 'empty', val: '' };
+
+    const isoMatch = clean.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (isoMatch) {
+      return { type: 'num', val: Number(`${isoMatch[1]}${isoMatch[2].padStart(2, '0')}${isoMatch[3].padStart(2, '0')}`) };
+    }
+    const dmyMatch = clean.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmyMatch) {
+      return { type: 'num', val: Number(`${dmyMatch[3]}${dmyMatch[2].padStart(2, '0')}${dmyMatch[1].padStart(2, '0')}`) };
+    }
+
+    const qMatch = clean.match(/^Q([1-4])$/i);
+    if (qMatch) return { type: 'num', val: Number(qMatch[1]) };
+
+    if (clean.includes('سليم 100%')) return { type: 'num', val: 0 };
+    const numMatch = clean.match(/^-?\d+(?:\.\d+)?/);
+    if (numMatch && !clean.includes(':')) {
+      return { type: 'num', val: parseFloat(numMatch[0]) };
+    }
+
+    return { type: 'str', val: clean.toLowerCase() };
+  }
+
+  function attachSortToTable(table) {
+    if (!table || table.closest('[id^="printable-"]') || table.classList.contains('mr-table') || table.classList.contains('gr-tbl')) return;
+    const thead = table.querySelector('thead');
+    const tbody = table.querySelector('tbody');
+    if (!thead || !tbody) return;
+    const headerRows = thead.querySelectorAll('tr');
+    if (headerRows.length !== 1) return;
+
+    const ths = Array.from(headerRows[0].children);
+    ths.forEach((th, colIdx) => {
+      if (th.hasAttribute('colspan') || th.hasAttribute('rowspan')) return;
+      const titleText = (th.innerText || '').replace(/[⇅▲▼]/g, '').trim();
+      if (!titleText || skipHeaders.some(s => titleText === s)) return;
+
+      if (!th.classList.contains('rmf-sortable')) {
+        th.classList.add('rmf-sortable');
+        const btn = document.createElement('span');
+        btn.className = 'rmf-sort-btn';
+        btn.innerText = '⇅';
+        btn.title = 'فرز تصاعدي / تنازلي';
+        th.appendChild(btn);
+
+        th.addEventListener('click', () => {
+          const curDir = th.getAttribute('data-sort-dir') || 'none';
+          const nextDir = curDir === 'asc' ? 'desc' : 'asc';
+
+          ths.forEach(other => {
+            other.removeAttribute('data-sort-dir');
+            const ob = other.querySelector('.rmf-sort-btn');
+            if (ob) ob.innerText = '⇅';
+          });
+
+          th.setAttribute('data-sort-dir', nextDir);
+          btn.innerText = nextDir === 'asc' ? '▲' : '▼';
+
+          const rows = Array.from(tbody.querySelectorAll('tr')).filter(tr => !tr.querySelector('td[colspan]'));
+          if (rows.length < 2) return;
+
+          rows.sort((rowA, rowB) => {
+            const cellA = rowA.children[colIdx];
+            const cellB = rowB.children[colIdx];
+            const a = parseCellSortValue(cellA ? cellA.innerText : '');
+            const b = parseCellSortValue(cellB ? cellB.innerText : '');
+
+            let cmp = 0;
+            if (a.type === 'empty' && b.type !== 'empty') cmp = 1;
+            else if (b.type === 'empty' && a.type !== 'empty') cmp = -1;
+            else if (a.type === 'num' && b.type === 'num') cmp = a.val - b.val;
+            else cmp = String(a.val).localeCompare(String(b.val), 'ar', { numeric: true, sensitivity: 'base' });
+
+            return nextDir === 'asc' ? cmp : -cmp;
+          });
+
+          rows.forEach(r => tbody.appendChild(r));
+        });
+      }
+    });
+  }
+
+  document.querySelectorAll('table').forEach(attachSortToTable);
+  if (!window._rmfTableSortObserver) {
+    window._rmfTableSortObserver = new MutationObserver(() => {
+      document.querySelectorAll('table').forEach(attachSortToTable);
+    });
+    window._rmfTableSortObserver.observe(document.body, { childList: true, subtree: true });
+  }
+};
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => window.initRmfUniversalTableSort());
+} else {
+  window.initRmfUniversalTableSort();
+}
+
+
+
 function getModuleSessionToken() {
   if (typeof window.getRmfSessionToken === 'function') return window.getRmfSessionToken();
   try { return (sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist')) || ''; } catch (e) { return ''; }
@@ -435,7 +893,7 @@ function renderSavedOshDaily() {
         <td>${rep.inspector || '-'}</td>
         <td>${badge}</td>
         <td style="white-space:nowrap;">
-          <button type="button" onclick="generateOshDailyPrintView(globalOshDaily[${idx}])" style="background:#003366;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;margin-left:3px;"><i class="fa-solid fa-eye"></i> البيان</button>
+          <button type="button" onclick="previewOshDailyReport(${idx})" style="background:#003366;color:#fff;border:none;padding:5px 9px;border-radius:4px;cursor:pointer;margin-left:3px;font-weight:bold;" title="الذهاب للنموذج الرسمي وعرضه"><i class="fa-solid fa-eye"></i> النموذج</button>
           <button type="button" onclick="loadOshDailyToForm(${idx})" style="background:#ffc107;color:#000;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;font-weight:bold;margin-left:3px;"><i class="fa-solid fa-pen"></i> تعديل</button>
           <button type="button" onclick="copyOshDailyToToday(${idx})" style="background:#17a2b8;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;margin-left:3px;"><i class="fa-solid fa-copy"></i> نسخ لليوم</button>
           <button type="button" onclick="deleteOshDailyRecord(${idx})" style="background:#dc3545;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;"><i class="fa-solid fa-trash"></i></button>
@@ -513,6 +971,29 @@ function deleteOshDailyRecord(idx) {
   try { localStorage.setItem('rmf_osh_daily', JSON.stringify(globalOshDaily)); } catch (e) {}
   renderSavedOshDaily();
   postOshPayloadToServer({ action: 'deleteOSHDaily', performedBy: getOshActorName(), id: delId }).then(() => setTimeout(() => syncOshFromServer(), 1500));
+}
+
+function previewOshDailyReport(idx) {
+  const rep = (globalOshDaily || [])[idx];
+  if (!rep) return;
+  switchOshDailySubTab('report');
+  if (document.getElementById('oshPrintDate')) document.getElementById('oshPrintDate').value = rep.date || '';
+  generateOshDailyPrintView(rep);
+  const box = document.getElementById('printable-osh-daily-report');
+  if (box) {
+    if (!box.querySelector('.no-print-toolbar')) {
+      box.insertAdjacentHTML('afterbegin', `
+        <div class="no-print-toolbar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#fff8f0;border:1.5px solid #fd7e14;padding:8px 12px;border-radius:6px;margin-bottom:12px;">
+          <span style="font-weight:900;color:#fd7e14;font-size:12px;"><i class="fa-solid fa-file-circle-check"></i> معاينة بيان المرور اليومي — اختر صيغة الاستخراج:</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" onclick="exportOshDailyPNG()" style="background:#28a745;color:#fff;border:none;padding:6px 14px;border-radius:5px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-file-image"></i> تصدير صورة (PNG)</button>
+            <button type="button" onclick="exportOshDailyPDF()" style="background:#dc3545;color:#fff;border:none;padding:6px 14px;border-radius:5px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-file-pdf"></i> تصدير ملف (PDF)</button>
+          </div>
+        </div>
+      `);
+    }
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 function generateOshDailyPrintView(specificRep) {
@@ -868,6 +1349,7 @@ window.loadOshDailyToForm = loadOshDailyToForm;
 window.clearOshDailyForm = clearOshDailyForm;
 window.copyOshDailyToToday = copyOshDailyToToday;
 window.deleteOshDailyRecord = deleteOshDailyRecord;
+window.previewOshDailyReport = previewOshDailyReport;
 window.generateOshDailyPrintView = generateOshDailyPrintView;
 window.exportOshDailyPNG = exportOshDailyPNG;
 window.exportOshDailyPDF = exportOshDailyPDF;

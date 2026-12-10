@@ -43,9 +43,27 @@ window.getCairoTodayStr = function () {
  * Main Application Logic (script.js)
  */
 
+
 // =============================================================================
-// 0. محرك التصدير والمشاركة الذكي للموبايل آب والويب (Universal Mobile & Web Export)
+// محرك التصدير والمشاركة والفرز الموحد لجميع صفحات المنظومة (V23 Universal Engine)
 // =============================================================================
+if (typeof window.getCurrentActorName !== 'function') {
+  window.getCurrentActorName = function () {
+    if (typeof currentLoggedInUser !== 'undefined' && currentLoggedInUser && currentLoggedInUser.Username) return currentLoggedInUser.Username;
+    try {
+      const u = JSON.parse(sessionStorage.getItem('rmf_user') || localStorage.getItem('rmf_user_persist') || 'null');
+      if (u && u.Username) return u.Username;
+    } catch (e) {}
+    return 'Admin';
+  };
+}
+
+if (typeof window.getRmfSessionToken !== 'function') {
+  window.getRmfSessionToken = function () {
+    try { return sessionStorage.getItem('rmf_session_token') || localStorage.getItem('rmf_session_token_persist') || ''; } catch (e) { return ''; }
+  };
+}
+
 window.isMobileAppOrDevice = function () {
   const ua = navigator.userAgent || '';
   const isTouchMobile = /Android|iPhone|iPad|iPod|WebView|wv|Capacitor|Cordova|Mobile/i.test(ua);
@@ -53,7 +71,7 @@ window.isMobileAppOrDevice = function () {
   return isTouchMobile || isLocalhostApp;
 };
 
-window.rmfWithDesktopWidth = async function (el, fn, targetWidth = '820px') {
+window.rmfWithDesktopWidth = async function (el, fn, targetWidth = '840px') {
   if (!el) return await fn();
   const prevWidth = el.style.width;
   const prevMaxWidth = el.style.maxWidth;
@@ -63,7 +81,7 @@ window.rmfWithDesktopWidth = async function (el, fn, targetWidth = '820px') {
   el.style.maxWidth = targetWidth;
   el.style.minWidth = targetWidth;
   el.style.margin = '0 auto';
-  await new Promise(r => setTimeout(r, 80));
+  await new Promise(r => setTimeout(r, 90));
   try {
     return await fn();
   } finally {
@@ -197,13 +215,15 @@ window.rmfShowExportModal = function (items, modalTitle) {
 window.rmfUploadAndDownloadOnMobile = async function (dataUrl, filename, mimeType) {
   if (!navigator.onLine) return false;
   try {
-    const res = await fetch(API_URL, {
+    const apiEndpoint = window.API_URL || (typeof API_URL !== 'undefined' ? API_URL : '');
+    if (!apiEndpoint) return false;
+    const res = await fetch(apiEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'saveExportedFile',
         sessionToken: window.getRmfSessionToken(),
-        performedBy: getCurrentActorName(),
+        performedBy: window.getCurrentActorName(),
         fileName: filename,
         mimeType: mimeType,
         fileData: dataUrl
@@ -279,19 +299,58 @@ window.rmfExportMultiPages = async function (pageItems, titleAr) {
 };
 
 window.rmfExportElementToPdf = async function (element, filename, opt, titleAr) {
-  if (!window.isMobileAppOrDevice()) {
-    await html2pdf().set(opt).from(element).save();
-    return;
+  if (!element) return;
+
+  // حقن قواعد حماية فواصل الصفحات ومنع انقسام الصفوف والجداول أثناء تصدير PDF
+  let pdfStyle = document.getElementById('rmf-pdf-export-guard');
+  if (!pdfStyle) {
+    pdfStyle = document.createElement('style');
+    pdfStyle.id = 'rmf-pdf-export-guard';
+    pdfStyle.innerHTML = `
+      .rmf-pdf-exporting .no-print-toolbar,
+      .rmf-pdf-exporting .rmf-sort-btn { display: none !important; }
+      .rmf-pdf-exporting table { width: 100% !important; border-collapse: collapse !important; table-layout: auto !important; }
+      .rmf-pdf-exporting thead { display: table-header-group !important; }
+      .rmf-pdf-exporting tr,
+      .rmf-pdf-exporting .pdf-keep-block,
+      .rmf-pdf-exporting .mr-page,
+      .rmf-pdf-exporting .gr-page { page-break-inside: avoid !important; break-inside: avoid !important; }
+      .rmf-pdf-exporting .pdf-sec-hdr { page-break-after: avoid !important; break-after: avoid !important; }
+    `;
+    document.head.appendChild(pdfStyle);
   }
-  const pdfBlob = await html2pdf().set(opt).from(element).outputPdf('blob');
-  const dataUrl = await new Promise(res => {
-    const r = new FileReader();
-    r.onload = () => res(r.result);
-    r.readAsDataURL(pdfBlob);
+
+  const isLandscape = opt && opt.jsPDF && opt.jsPDF.orientation === 'landscape';
+  const targetWidth = isLandscape ? '1080px' : '840px';
+  const safeOpt = Object.assign({}, opt, {
+    margin: (opt && opt.margin !== undefined) ? opt.margin : [8, 8, 8, 8],
+    filename: filename,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: Object.assign({ scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: isLandscape ? 1120 : 880 }, (opt && opt.html2canvas) ? opt.html2canvas : {}),
+    jsPDF: Object.assign({ unit: 'mm', format: 'a4', orientation: isLandscape ? 'landscape' : 'portrait' }, (opt && opt.jsPDF) ? opt.jsPDF : {}),
+    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-keep-block', '.mr-page', '.gr-page'] }
   });
-  const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-  await window.rmfShareFilesNative([pdfFile], titleAr || filename);
-  window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
+
+  element.classList.add('rmf-pdf-exporting');
+  try {
+    await window.rmfWithDesktopWidth(element, async () => {
+      if (!window.isMobileAppOrDevice()) {
+        await html2pdf().set(safeOpt).from(element).save();
+        return;
+      }
+      const pdfBlob = await html2pdf().set(safeOpt).from(element).outputPdf('blob');
+      const dataUrl = await new Promise(res => {
+        const r = new FileReader();
+        r.onload = () => res(r.result);
+        r.readAsDataURL(pdfBlob);
+      });
+      const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+      await window.rmfShareFilesNative([pdfFile], titleAr || filename);
+      window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
+    }, targetWidth);
+  } finally {
+    element.classList.remove('rmf-pdf-exporting');
+  }
 };
 
 window.rmfExportJsPdfInstance = async function (pdfInstance, filename, titleAr) {
@@ -335,6 +394,112 @@ window.rmfExportPdfBytes = async function (byteNumbers, filename, titleAr) {
   await window.rmfShareFilesNative([pdfFile], titleAr || filename);
   window.rmfShowExportModal([{ dataUrl: dataUrl, filename: filename, mimeType: 'application/pdf' }], titleAr || filename);
 };
+
+// =============================================================================
+// محرك الفرز الذكي الموحد لرؤوس جميع الجداول في المنظومة (Universal Table Sort)
+// =============================================================================
+window.initRmfUniversalTableSort = function () {
+  const skipHeaders = ['إجراء', 'الإجراء', 'حذف', 'المستند', 'تعديل', 'عرض'];
+
+  function parseCellSortValue(rawText) {
+    const clean = String(rawText || '').replace(/^#\d+\s*/, '').trim();
+    if (!clean || clean === '-') return { type: 'empty', val: '' };
+
+    const isoMatch = clean.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (isoMatch) {
+      return { type: 'num', val: Number(`${isoMatch[1]}${isoMatch[2].padStart(2, '0')}${isoMatch[3].padStart(2, '0')}`) };
+    }
+    const dmyMatch = clean.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmyMatch) {
+      return { type: 'num', val: Number(`${dmyMatch[3]}${dmyMatch[2].padStart(2, '0')}${dmyMatch[1].padStart(2, '0')}`) };
+    }
+
+    const qMatch = clean.match(/^Q([1-4])$/i);
+    if (qMatch) return { type: 'num', val: Number(qMatch[1]) };
+
+    if (clean.includes('سليم 100%')) return { type: 'num', val: 0 };
+    const numMatch = clean.match(/^-?\d+(?:\.\d+)?/);
+    if (numMatch && !clean.includes(':')) {
+      return { type: 'num', val: parseFloat(numMatch[0]) };
+    }
+
+    return { type: 'str', val: clean.toLowerCase() };
+  }
+
+  function attachSortToTable(table) {
+    if (!table || table.closest('[id^="printable-"]') || table.classList.contains('mr-table') || table.classList.contains('gr-tbl')) return;
+    const thead = table.querySelector('thead');
+    const tbody = table.querySelector('tbody');
+    if (!thead || !tbody) return;
+    const headerRows = thead.querySelectorAll('tr');
+    if (headerRows.length !== 1) return;
+
+    const ths = Array.from(headerRows[0].children);
+    ths.forEach((th, colIdx) => {
+      if (th.hasAttribute('colspan') || th.hasAttribute('rowspan')) return;
+      const titleText = (th.innerText || '').replace(/[⇅▲▼]/g, '').trim();
+      if (!titleText || skipHeaders.some(s => titleText === s)) return;
+
+      if (!th.classList.contains('rmf-sortable')) {
+        th.classList.add('rmf-sortable');
+        const btn = document.createElement('span');
+        btn.className = 'rmf-sort-btn';
+        btn.innerText = '⇅';
+        btn.title = 'فرز تصاعدي / تنازلي';
+        th.appendChild(btn);
+
+        th.addEventListener('click', () => {
+          const curDir = th.getAttribute('data-sort-dir') || 'none';
+          const nextDir = curDir === 'asc' ? 'desc' : 'asc';
+
+          ths.forEach(other => {
+            other.removeAttribute('data-sort-dir');
+            const ob = other.querySelector('.rmf-sort-btn');
+            if (ob) ob.innerText = '⇅';
+          });
+
+          th.setAttribute('data-sort-dir', nextDir);
+          btn.innerText = nextDir === 'asc' ? '▲' : '▼';
+
+          const rows = Array.from(tbody.querySelectorAll('tr')).filter(tr => !tr.querySelector('td[colspan]'));
+          if (rows.length < 2) return;
+
+          rows.sort((rowA, rowB) => {
+            const cellA = rowA.children[colIdx];
+            const cellB = rowB.children[colIdx];
+            const a = parseCellSortValue(cellA ? cellA.innerText : '');
+            const b = parseCellSortValue(cellB ? cellB.innerText : '');
+
+            let cmp = 0;
+            if (a.type === 'empty' && b.type !== 'empty') cmp = 1;
+            else if (b.type === 'empty' && a.type !== 'empty') cmp = -1;
+            else if (a.type === 'num' && b.type === 'num') cmp = a.val - b.val;
+            else cmp = String(a.val).localeCompare(String(b.val), 'ar', { numeric: true, sensitivity: 'base' });
+
+            return nextDir === 'asc' ? cmp : -cmp;
+          });
+
+          rows.forEach(r => tbody.appendChild(r));
+        });
+      }
+    });
+  }
+
+  document.querySelectorAll('table').forEach(attachSortToTable);
+  if (!window._rmfTableSortObserver) {
+    window._rmfTableSortObserver = new MutationObserver(() => {
+      document.querySelectorAll('table').forEach(attachSortToTable);
+    });
+    window._rmfTableSortObserver.observe(document.body, { childList: true, subtree: true });
+  }
+};
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => window.initRmfUniversalTableSort());
+} else {
+  window.initRmfUniversalTableSort();
+}
+
 
 // =============================================================================
 // 1. الثوابت والإعدادات العامة (Constants & Configurations)
@@ -457,7 +622,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (lS) lS.style.display = 'none';
         const hdr = document.getElementById('app-header');
         if (hdr) hdr.style.display = 'flex';
-        routeUserToDepartmentDashboard(uObj);
+        if (new URLSearchParams(window.location.search).get('open') === 'flight-schedule') { openFlightSchedule(); } else { routeUserToDepartmentDashboard(uObj); }
       } else {
         startSplashScreen();
       }
@@ -692,6 +857,8 @@ function openSection(sId) {
   }
   const subEl = document.getElementById('headerDeptSubtitle');
   const homeBtn = document.getElementById('headerHomeBtn');
+  const schBtn = document.getElementById('headerScheduleBtn');
+  const dirBtn = document.getElementById('headerDirectoryBtn');
   const hdrEl = document.getElementById('app-header');
   const r = (currentLoggedInUser && currentLoggedInUser.Role ? currentLoggedInUser.Role : '').toLowerCase();
   const isAdmin = r.includes('admin') || r === '';
@@ -702,41 +869,42 @@ function openSection(sId) {
       subEl.style.color = '#555';
       hdrEl.style.borderBottomColor = '#003366';
       if (homeBtn) homeBtn.style.display = 'none';
-    } else if (sId === 'osh-section') {
-      subEl.innerText = 'قسم السلامة والصحة المهنية (OSH)';
-      subEl.style.color = '#fd7e14';
-      hdrEl.style.borderBottomColor = '#fd7e14';
-      if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
-    } else if (sId === 'env-section') {
-      subEl.innerText = 'قسم البيئة ومكافحة مخاطر الحياة البرية (ENV)';
-      subEl.style.color = '#28a745';
-      hdrEl.style.borderBottomColor = '#28a745';
-      if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
-    } else if (sId === 'civil-defense-section') {
-      subEl.innerText = 'قسم سلامة الحماية المدنية (Civil Defense & ARFF)';
-      subEl.style.color = '#dc3545';
-      hdrEl.style.borderBottomColor = '#dc3545';
-      if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
-    } else if (sId === 'general-report-section') {
-      subEl.innerText = 'التقرير الشهري المجمع للإدارة العامة للسلامة والمطابقة';
-      subEl.style.color = '#e67e22';
-      hdrEl.style.borderBottomColor = '#e67e22';
-      if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
-    } else if (sId === 'directory-section') {
-      subEl.innerText = 'دليل هاتف مطار مرسى علم الدولي (Airport Phone Directory)';
-      subEl.style.color = '#6f42c1';
-      hdrEl.style.borderBottomColor = '#6f42c1';
-      if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
-    } else if (sId === 'flight-schedule-section') {
-      subEl.innerText = 'جدول الرحلات اليومي (Flight Schedule)';
-      subEl.style.color = '#003366';
-      hdrEl.style.borderBottomColor = '#003366';
-      if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+      if (schBtn) schBtn.style.display = 'none';
+      if (dirBtn) dirBtn.style.display = 'none';
     } else {
-      subEl.innerText = 'إدارة سلامة المطارات (Airport Safety Department)';
-      subEl.style.color = '#003366';
-      hdrEl.style.borderBottomColor = '#003366';
       if (homeBtn) homeBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+      if (schBtn) schBtn.style.display = (sId !== 'flight-schedule-section') ? 'inline-flex' : 'none';
+      if (dirBtn) dirBtn.style.display = 'inline-flex';
+
+      if (sId === 'osh-section') {
+        subEl.innerText = 'قسم السلامة والصحة المهنية (OSH)';
+        subEl.style.color = '#fd7e14';
+        hdrEl.style.borderBottomColor = '#fd7e14';
+      } else if (sId === 'env-section') {
+        subEl.innerText = 'قسم البيئة ومكافحة مخاطر الحياة البرية (ENV)';
+        subEl.style.color = '#28a745';
+        hdrEl.style.borderBottomColor = '#28a745';
+      } else if (sId === 'civil-defense-section') {
+        subEl.innerText = 'قسم سلامة الحماية المدنية (Civil Defense & ARFF)';
+        subEl.style.color = '#dc3545';
+        hdrEl.style.borderBottomColor = '#dc3545';
+      } else if (sId === 'general-report-section') {
+        subEl.innerText = 'التقرير الشهري المجمع للإدارة العامة للسلامة والمطابقة';
+        subEl.style.color = '#e67e22';
+        hdrEl.style.borderBottomColor = '#e67e22';
+      } else if (sId === 'directory-section') {
+        subEl.innerText = 'دليل هاتف مطار مرسى علم الدولي (Airport Phone Directory)';
+        subEl.style.color = '#6f42c1';
+        hdrEl.style.borderBottomColor = '#6f42c1';
+      } else if (sId === 'flight-schedule-section') {
+        subEl.innerText = 'جدول الرحلات اليومي (Flight Schedule)';
+        subEl.style.color = '#003366';
+        hdrEl.style.borderBottomColor = '#003366';
+      } else {
+        subEl.innerText = 'إدارة سلامة المطارات (Airport Safety Department)';
+        subEl.style.color = '#003366';
+        hdrEl.style.borderBottomColor = '#003366';
+      }
     }
   }
 }
@@ -2725,7 +2893,40 @@ function renderSavedDaily() {
   }
 }
 
-function previewDailyReport(idx) { if (!globalDailyInspections || !globalDailyInspections[idx]) return; generateIsoDailyReport(globalDailyInspections[idx]); }
+function previewDailyReport(idx) {
+  const rep = (globalDailyInspections || [])[idx];
+  if (!rep) return;
+  switchDailyTab('report');
+  if (document.getElementById('isoReportDate')) document.getElementById('isoReportDate').value = rep.date || '';
+  if (document.getElementById('isoReportShift')) document.getElementById('isoReportShift').value = rep.shift || 'صباحي';
+  generateIsoDailyReport(rep);
+  const box = document.getElementById('printable-daily-report');
+  if (box) {
+    if (!box.querySelector('.no-print-toolbar')) {
+      box.insertAdjacentHTML('afterbegin', `
+        <div class="no-print-toolbar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0f4f8;border:1.5px solid #003366;padding:8px 12px;border-radius:6px;margin-bottom:12px;">
+          <span style="font-weight:900;color:#003366;font-size:12px;"><i class="fa-solid fa-file-circle-check"></i> معاينة النموذج الرسمي (AS-F-01-01) — اختر صيغة الاستخراج:</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" onclick="exportDailyPNG()" style="background:#28a745;color:#fff;border:none;padding:6px 14px;border-radius:5px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-file-image"></i> تصدير صورة (PNG)</button>
+            <button type="button" onclick="exportDailyPDF()" style="background:#dc3545;color:#fff;border:none;padding:6px 14px;border-radius:5px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-file-pdf"></i> تصدير ملف (PDF)</button>
+          </div>
+        </div>
+      `);
+    }
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+async function exportDailyPDF() {
+  const target = document.getElementById('printable-daily-report');
+  if (!target || target.style.display === 'none') return alert("يرجى الضغط على زر (عرض النموذج) أولاً!");
+  const dt = document.getElementById('isoReportDate')?.value || new Date().toISOString().split('T')[0];
+  await window.rmfExportElementToPdf(target, `Daily_Inspection_AS_F_01_01_${dt}.pdf`, {
+    margin: [6, 6, 6, 6],
+    filename: `Daily_Inspection_AS_F_01_01_${dt}.pdf`,
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+  }, `نموذج الفحص اليومي (${dt})`);
+}
 function deleteDailyInspectionRecord(idx) {
   if (!globalDailyInspections || !globalDailyInspections[idx]) return;
   let rep = globalDailyInspections[idx];
@@ -4967,7 +5168,7 @@ function renderSavedCdDaily() {
       let gB = counts.closedCnt > 0 ? `<span style="background:#28a745;color:#fff;padding:3px 8px;border-radius:12px;font-weight:bold;font-size:11px;">${counts.closedCnt} مغلق</span>` : '';
       badge = `<div style="display:flex;gap:4px;justify-content:center;flex-wrap:wrap;">${rB}${gB}</div>`;
     }
-    tb.innerHTML += `<tr><td dir="ltr" style="font-weight:bold;"><span style="background:#dc3545;color:#fff;padding:1px 6px;border-radius:4px;font-size:10px;margin-right:4px;">#${idx + 1}</span> ${rep.date}</td><td dir="ltr">${rep.time || '-'}</td><td>${rep.shift || '-'}</td><td>${rep.inspector || '-'}</td><td style="font-weight:bold;color:#003366;">${activeTrucks} / 6</td><td>${badge}</td><td style="white-space:nowrap;"><button type="button" onclick="generateCdDailyPrintView(globalCivilDefenseDaily[${idx}])" style="background:#003366;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;margin-left:3px;" title="عرض البيان"><i class="fa-solid fa-eye"></i> البيان</button><button type="button" onclick="loadCdDailyToForm(${idx})" style="background:#ffc107;color:#000;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;font-weight:bold;margin-left:3px;" title="تعديل"><i class="fa-solid fa-pen"></i> تعديل</button><button type="button" onclick="copyCdDailyToToday(${idx})" style="background:#17a2b8;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;margin-left:3px;" title="نسخ لليوم"><i class="fa-solid fa-copy"></i> نسخ لليوم</button><button type="button" onclick="deleteCdDailyRecord(${idx})" style="background:#dc3545;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;" title="حذف"><i class="fa-solid fa-trash"></i></button></td></tr>`;
+    tb.innerHTML += `<tr><td dir="ltr" style="font-weight:bold;"><span style="background:#dc3545;color:#fff;padding:1px 6px;border-radius:4px;font-size:10px;margin-right:4px;">#${idx + 1}</span> ${rep.date}</td><td dir="ltr">${rep.time || '-'}</td><td>${rep.shift || '-'}</td><td>${rep.inspector || '-'}</td><td style="font-weight:bold;color:#003366;">${activeTrucks} / 6</td><td>${badge}</td><td style="white-space:nowrap;"><button type="button" onclick="previewCdDailyReport(${idx})" style="background:#003366;color:#fff;border:none;padding:5px 9px;border-radius:4px;cursor:pointer;margin-left:3px;font-weight:bold;" title="الذهاب للنموذج الرسمي وعرضه"><i class="fa-solid fa-eye"></i> النموذج</button><button type="button" onclick="loadCdDailyToForm(${idx})" style="background:#ffc107;color:#000;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;font-weight:bold;margin-left:3px;" title="تعديل"><i class="fa-solid fa-pen"></i> تعديل</button><button type="button" onclick="copyCdDailyToToday(${idx})" style="background:#17a2b8;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;margin-left:3px;" title="نسخ لليوم"><i class="fa-solid fa-copy"></i> نسخ لليوم</button><button type="button" onclick="deleteCdDailyRecord(${idx})" style="background:#dc3545;color:#fff;border:none;padding:5px 8px;border-radius:4px;cursor:pointer;" title="حذف"><i class="fa-solid fa-trash"></i></button></td></tr>`;
   }
 }
 
@@ -5038,6 +5239,29 @@ function deleteCdDailyRecord(idx) {
   renderSavedCdDaily(); safePost({ action: "deleteCivilDefenseDaily", id: delId });
 }
 
+function previewCdDailyReport(idx) {
+  const rep = (globalCivilDefenseDaily || [])[idx];
+  if (!rep) return;
+  switchCdDailySubTab('report');
+  if (document.getElementById('cdPrintDate')) document.getElementById('cdPrintDate').value = rep.date || '';
+  generateCdDailyPrintView(rep);
+  const box = document.getElementById('printable-cd-daily-report');
+  if (box) {
+    if (!box.querySelector('.no-print-toolbar')) {
+      box.insertAdjacentHTML('afterbegin', `
+        <div class="no-print-toolbar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#fff5f5;border:1.5px solid #dc3545;padding:8px 12px;border-radius:6px;margin-bottom:12px;">
+          <span style="font-weight:900;color:#dc3545;font-size:12px;"><i class="fa-solid fa-file-circle-check"></i> معاينة بيان الحالة اليومية — اختر صيغة الاستخراج:</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" onclick="exportCdDailyPNG()" style="background:#28a745;color:#fff;border:none;padding:6px 14px;border-radius:5px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-file-image"></i> تصدير صورة (PNG)</button>
+            <button type="button" onclick="exportCdDailyPDF()" style="background:#dc3545;color:#fff;border:none;padding:6px 14px;border-radius:5px;font-weight:bold;cursor:pointer;font-family:Cairo,sans-serif;"><i class="fa-solid fa-file-pdf"></i> تصدير ملف (PDF)</button>
+          </div>
+        </div>
+      `);
+    }
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
 function generateCdDailyPrintView(specificRep) {
   let rep = specificRep;
   if (!rep) {
@@ -5064,7 +5288,7 @@ function generateCdDailyPrintView(specificRep) {
   let rmRows = (rep.rooms || []).map(r => `<tr><td style="text-align:right;font-weight:bold;">${r.room}</td><td style="color:${r.hazard === 'لا يوجد' ? '#28a745' : '#dc3545'};font-weight:bold;">${r.hazard}</td><td>${r.note || '-'}</td><td>${r.note ? (r.status === 'مغلق' ? 'مغلق ✔' : 'مفتوح') : '-'}</td></tr>`).join('');
   let cmRows = (rep.comm || []).map(c => `<tr><td style="text-align:right;font-weight:bold;">${c.item}</td><td>${c.condition === 'صالح' ? '✔' : ''}</td><td style="color:#dc3545;font-weight:bold;">${c.condition !== 'صالح' ? '✖' : ''}</td><td>${c.note || '-'}</td></tr>`).join('');
   let eqRows = (rep.equip || []).map((eq, i) => `<tr><td>${i + 1}</td><td style="text-align:right;font-weight:bold;">${eq.name}</td><td>${eq.cars[0] || '-'}</td><td>${eq.cars[1] || '-'}</td><td>${eq.cars[2] || '-'}</td><td>${eq.cars[3] || '-'}</td><td>${eq.cars[4] || '-'}</td><td>${eq.cars[5] || '-'}</td><td>${eq.condition === 'صالح' ? '✔' : ''}</td><td style="color:#dc3545;font-weight:bold;">${eq.condition !== 'صالح' ? eq.condition : ''}</td><td>${eq.note || '-'}</td></tr>`).join('');
-  let tcRows = (rep.tech || []).map((tc, i) => { const sym = (v) => v === 'صالح' ? '☑' : (v === 'صيانة' ? '◈' : '☐'); return `<tr><td>${i + 1}</td><td style="text-align:right;font-weight:bold;">${tc.name}</td><td>${sym(tc.cars[0])}</td><td>${sym(tc.cars[1])}</td><td>${sym(tc.cars[2])}</td><td>${sym(tc.cars[3])}</td><td>${sym(tc.cars[4])}</td><td>${sym(tc.cars[5])}</td><td>${tc.note || '-'}</td></tr>`; }).join('');
+  let tcRows = (rep.tech || []).map((tc, i) => { const sym = (v) => v === 'صالح' ? '<span style="color:#28a745;font-weight:900;">✔</span>' : (v === 'صيانة' ? '<span style="color:#d97706;font-weight:bold;font-size:8px;">صيانة</span>' : '<span style="color:#999;">-</span>'); return `<tr><td>${i + 1}</td><td style="text-align:right;font-weight:bold;">${tc.name}</td><td>${sym(tc.cars[0])}</td><td>${sym(tc.cars[1])}</td><td>${sym(tc.cars[2])}</td><td>${sym(tc.cars[3])}</td><td>${sym(tc.cars[4])}</td><td>${sym(tc.cars[5])}</td><td>${tc.note || '-'}</td></tr>`; }).join('');
   let pnRows = (rep.pendingNotes || []).length === 0 ? '<tr><td colspan="3" style="text-align:center;color:#28a745;font-weight:bold;">لا توجد ملحوظات معلقة</td></tr>' : (rep.pendingNotes || []).map((pn, i) => `<tr><td>${i + 1}</td><td style="text-align:right;">${pn.note}</td><td>${pn.dept} (${pn.status})</td></tr>`).join('');
 
   box.innerHTML = `
@@ -5073,21 +5297,21 @@ function generateCdDailyPrintView(specificRep) {
       <div style="text-align:center;"><h2 style="margin:0;font-size:16px;font-weight:900;text-decoration:underline;">بيان الحالة اليومية للحماية المدنية بمطار مرسى علم الدولي</h2><div style="margin-top:4px;font-weight:bold;font-size:12px;">التاريخ: ${dispDate} | الوردية: ${rep.shift || 'صباحي'}</div></div>
       <div><img src="LOGO-removebg-preview (1).png" style="height:50px;"></div>
     </div>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">أولاً: متطلبات سلطة الطيران المدني المصري EAC 139-18 (درجة المطار: ${rep.airportCat || 7})</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">أولاً: متطلبات سلطة الطيران المدني المصري EAC 139-18 (درجة المطار: ${rep.airportCat || 7})</div>
     <table style="width:100%;border-collapse:collapse;font-size:10px;text-align:center;margin-bottom:10px;" border="1" cellpadding="4"><tr style="background:#f0f4f8;font-weight:bold;"><th>البند</th><th>EAC 139-18</th><th>بالخدمة</th><th>ملاحظات</th></tr><tr><td><b>السيارات</b></td><td>2</td><td><b>${activeTrucks}</b></td><td>${rep.eacNote1 || 'مطابق'}</td></tr><tr><td><b>حمولة المياه (لتر)</b></td><td>12,100</td><td><b>${totWater.toLocaleString()}</b></td><td>${rep.eacNote2 || 'مطابق'}</td></tr><tr><td><b>حمولة الرغوى AFFF 3% (لتر)</b></td><td>363</td><td><b>${totFoam.toLocaleString()}</b></td><td>${rep.eacNote3 || 'مطابق'}</td></tr><tr><td><b>حمولة البودرة (كجم)</b></td><td>225</td><td><b>${totPowder.toLocaleString()}</b></td><td>${rep.eacNote4 || 'مطابق'}</td></tr></table>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">ثانياً: بيان بسيارات الوحدة والحمولة الفعلية</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">ثانياً: بيان بسيارات الوحدة والحمولة الفعلية</div>
     <table style="width:100%;border-collapse:collapse;font-size:9.5px;text-align:center;margin-bottom:10px;" border="1" cellpadding="3"><tr style="background:#f0f4f8;font-weight:bold;"><th>موديل السيارة</th><th>رقم السيارة</th><th>النوع</th><th>المياه (لتر)</th><th>الرغوى (لتر)</th><th>معدل التصريف</th><th>البودرة (كجم)</th><th>صالح</th><th>غير صالح</th><th>ملاحظات</th></tr>${tRows}</table>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">ثالثاً: المخزون الاستراتيجي بمخازن الوحدة (${rep.stock?.status || 'مطابق'})</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">ثالثاً: المخزون الاستراتيجي بمخازن الوحدة (${rep.stock?.status || 'مطابق'})</div>
     <table style="width:100%;border-collapse:collapse;font-size:10px;text-align:center;margin-bottom:10px;" border="1" cellpadding="4"><tr><td style="font-weight:bold;background:#f9f9f9;width:35%;">الرغوى AFFF 3% (لتر)</td><td><b>${Number(rep.stock?.foam || 0).toLocaleString()}</b></td></tr><tr><td style="font-weight:bold;background:#f9f9f9;">البودرة الكيماوية الجافة (كجم)</td><td><b>${Number(rep.stock?.powder || 0).toLocaleString()}</b></td></tr><tr><td style="font-weight:bold;background:#f9f9f9;">المياه الخاصة بإعادة التعبئة</td><td>${rep.stock?.waterNote || '-'}</td></tr></table>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">رابعاً: بيان حالة بقوة وحدة الإطفاء بالمطار</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">رابعاً: بيان حالة بقوة وحدة الإطفاء بالمطار</div>
     <table style="width:100%;border-collapse:collapse;font-size:10px;text-align:center;margin-bottom:10px;" border="1" cellpadding="3"><tr style="background:#f0f4f8;font-weight:bold;"><th>الوظيفة</th><th>القوة الأساسية</th><th>المطلوب</th><th>نهاري</th><th>ليلي</th><th>الاحتياطي</th><th>الإجمالي</th><th>ملاحظات</th></tr>${pHtmlRows}<tr style="background:#e8f4fd;font-weight:bold;"><td>الإجمالي (بدون الضباط)</td><td>${bSum}</td><td>${rSum}</td><td>${dSum}</td><td>${nSum}</td><td>${sSum}</td><td>${dSum + nSum + sSum}</td><td>تمام الأفراد المتواجدين اليوم بالخدمة بدون الضباط</td></tr></table>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">خامساً: قائمة تفتيش السلامة لمبنى الحماية المدنية وتجهيزات غرفة العمليات</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">خامساً: قائمة تفتيش السلامة لمبنى الحماية المدنية وتجهيزات غرفة العمليات</div>
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;"><table style="flex:1;min-width:280px;border-collapse:collapse;font-size:9.5px;text-align:center;" border="1" cellpadding="3"><tr style="background:#f0f4f8;font-weight:bold;"><th>المكان</th><th>وصف الخطر</th><th>ملاحظات</th><th>الحالة</th></tr>${rmRows}</table><table style="flex:1;min-width:280px;border-collapse:collapse;font-size:9.5px;text-align:center;" border="1" cellpadding="3"><tr style="background:#f0f4f8;font-weight:bold;"><th>تجهيزات غرفة العمليات</th><th>صالح</th><th>معطل</th><th>ملاحظات</th></tr>${cmRows}</table></div>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">سادساً: 1- بيان معدات الإطفاء والإنقاذ الخاصة بعربات الإطفاء</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">سادساً: 1- بيان معدات الإطفاء والإنقاذ الخاصة بعربات الإطفاء</div>
     <table style="width:100%;border-collapse:collapse;font-size:8.5px;text-align:center;margin-bottom:10px;" border="1" cellpadding="2"><tr style="background:#f0f4f8;font-weight:bold;"><th>م</th><th>المعدات</th><th>س1</th><th>س2</th><th>س3</th><th>س4</th><th>س5</th><th>س6</th><th>صالح</th><th>غير صالح</th><th>ملاحظات</th></tr>${eqRows}</table>
-    <div style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">سادساً: 2- الحالة الفنية لسيارات الإطفاء (☑ صالح | ◈ صيانة | ☐ لا يوجد)</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#003366;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">سادساً: 2- الحالة الفنية لسيارات الإطفاء (✔ صالح | صيانة | - لا يوجد)</div>
     <table style="width:100%;border-collapse:collapse;font-size:8.5px;text-align:center;margin-bottom:10px;" border="1" cellpadding="2"><tr style="background:#f0f4f8;font-weight:bold;"><th>م</th><th>البيان</th><th>سيارة 1</th><th>سيارة 2</th><th>سيارة 3</th><th>سيارة 4</th><th>سيارة 5</th><th>سيارة 6</th><th>ملاحظات</th></tr>${tcRows}</table>
-    <div style="font-weight:bold;background:#dc3545;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">سابعاً: الملحوظات المعلقة</div>
+    <div class="pdf-sec-hdr" style="font-weight:bold;background:#dc3545;color:#fff;padding:4px 10px;font-size:11.5px;margin-bottom:4px;">سابعاً: الملحوظات المعلقة</div>
     <table style="width:100%;border-collapse:collapse;font-size:10px;text-align:center;margin-bottom:15px;" border="1" cellpadding="4"><tr style="background:#f8d7da;font-weight:bold;"><th style="width:8%;">م</th><th>الملحوظة</th><th style="width:28%;">الإدارة المعنية / الحالة</th></tr>${pnRows}</table>
     <div style="display:flex;justify-content:flex-end;padding-left:20px;font-weight:bold;font-size:12px;"><div>مسئول سلامة الحماية المدنية: <span style="color:#003366;">${rep.inspector || 'إسلام خالد'}</span></div></div>
   `;
