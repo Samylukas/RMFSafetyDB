@@ -8,10 +8,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
   <title>General Department of Safety and Compliance - Marsa Alam Airport</title>
   <!-- أيقونة التاب في المتصفح والتطبيق على الموبايل (شعار إدارة السلامة JPG) -->
-  <link rel="icon" type="image/jpeg" href="wmremove-transformed-removebg-preview.jpg?v=2026.26">
-  <link rel="shortcut icon" type="image/jpeg" href="wmremove-transformed-removebg-preview.jpg?v=2026.26">
-  <link rel="apple-touch-icon" href="wmremove-transformed-removebg-preview.jpg?v=2026.26">
-  <link rel="manifest" href="manifest.json?v=2026.26">
+  <link rel="icon" type="image/jpeg" href="wmremove-transformed-removebg-preview.jpg?v=2026.27">
+  <link rel="shortcut icon" type="image/jpeg" href="wmremove-transformed-removebg-preview.jpg?v=2026.27">
+  <link rel="apple-touch-icon" href="wmremove-transformed-removebg-preview.jpg?v=2026.27">
+  <link rel="manifest" href="manifest.json?v=2026.27">
   <meta name="theme-color" content="#003366">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,7 +21,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
-  <link rel="stylesheet" href="style.css?v=2026.26">
+  <link rel="stylesheet" href="style.css?v=2026.27">
   <script defer src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
@@ -61,7 +61,7 @@
     <button type="button" class="hdr-btn-logout" onclick="logout()" title="تسجيل الخروج">
       <i class="fa-solid fa-right-from-bracket"></i> خروج
     </button>
-    <img src="wmremove-transformed-removebg-preview.jpg?v=2026.26" class="dept-logo" alt="Safety Emblem">
+    <img src="wmremove-transformed-removebg-preview.jpg?v=2026.27" class="dept-logo" alt="Safety Emblem">
   </div>
 </div>
 
@@ -368,10 +368,22 @@
     <button class="back-btn" onclick="goBackToDashboard()" style="font-family: 'Cairo', sans-serif;"><i class="fa-solid fa-arrow-right"></i> رجوع للوحة الرئيسية</button>
     <h1 class="section-main-title" style="color: #003366; font-family: 'Cairo', sans-serif; font-weight: 900; margin-bottom: 5px;">جدول الرحلات اليومي</h1>
     <p id="schedule-info" class="section-sub-title" style="font-family: 'Cairo', sans-serif; color: #444; margin-bottom: 15px;">جاري البحث عن أحدث جدول في الإيميل...</p>
-    <div style="text-align: center; margin-bottom: 12px;">
+    <div style="text-align: center; margin-bottom: 10px;">
         <button type="button" id="refreshScheduleBtn" class="submit-btn" onclick="loadFlightScheduleData(true)" style="background: #003366; font-family: 'Cairo', sans-serif; font-weight: 700; width: 100%; max-width: 100%; border-radius: 8px; padding: 12px; font-size: 1rem; box-shadow: 0 4px 10px rgba(0, 51, 102, 0.2);">
             <i class="fa-solid fa-rotate-right"></i> تحديث الجدول الآن
         </button>
+    </div>
+    <!-- شريط التنقل بين الإصدار الحالي والإصدارات السابقة (حتى 3 إصدارات سابقة) -->
+    <div id="schedule-version-controls" class="sch-ver-controls" style="display:none;">
+        <div class="sch-ver-btn-row">
+            <button type="button" id="sch-ver-latest-btn" class="sch-ver-btn sch-ver-btn-latest active" onclick="loadScheduleVersion(0)">
+                <i class="fa-solid fa-circle-check"></i> الإصدار الحالي (الأحدث)
+            </button>
+            <button type="button" id="sch-ver-prev-btn" class="sch-ver-btn sch-ver-btn-prev" onclick="stepToPreviousScheduleVersion()">
+                <i class="fa-solid fa-clock-rotate-left"></i> الإصدار السابق
+            </button>
+        </div>
+        <div id="schedule-version-chips" class="sch-ver-chips"></div>
     </div>
     <!-- شريط البحث الذكي في جدول الرحلات برقم الرحلة أو المطار أو شركة الطيران -->
     <div id="schedule-search-box-wrap" style="display:none; margin-bottom: 14px; background: #fff; padding: 12px; border-radius: 10px; border: 1.5px solid #003366; box-shadow: 0 3px 12px rgba(0,51,102,0.08);">
@@ -388,11 +400,11 @@
 </div>
 
 
-<script src="script.js?v=2026.26"></script>
+<script src="script.js?v=2026.27"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function() {
-      navigator.serviceWorker.register('./sw.js?v=2026.26').catch(function(){});
+      navigator.serviceWorker.register('./sw.js?v=2026.27').catch(function(){});
     });
   }
   setTimeout(function(){
